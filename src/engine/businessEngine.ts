@@ -15,6 +15,7 @@ import type { Rng } from './rng';
 import { getDifficultyModifiers } from './settings';
 import { getEffectiveStressModifiers } from './stressEngine';
 import { getTalentModifiers } from './talentHelpers';
+import { isRainyQuarter } from './visualMeta';
 
 export interface ActionResult {
   ok: boolean;
@@ -373,6 +374,7 @@ export function settleBusinessesForQuarter(
   const effectiveLuck = getEffectiveStat(state, config, 'luck');
   const diffMods = getDifficultyModifiers(state.difficulty ?? 'normal');
   const stressStage = getEffectiveStressModifiers(state, config);
+  const rainyWeather = isRainyQuarter(state.seed, state.turn);
   const routeMap = new Map(config.routes.map((r) => [r.id, r]));
   const trendMap = new Map(config.trends.map((t) => [t.id, t]));
 
@@ -456,6 +458,9 @@ export function settleBusinessesForQuarter(
       }
     }
 
+    const weatherMult =
+      rainyWeather && route.id === 'stall_snack' ? 0.88 : 1;
+
     let rev = Math.round(
       baseRev *
         branchMult *
@@ -464,6 +469,7 @@ export function settleBusinessesForQuarter(
         womMult *
         skillMult *
         trendMult *
+        weatherMult *
         mods.incomeMultiplier *
         invMods.incomeMultiplier *
         stressStage.businessIncomeMultiplier,

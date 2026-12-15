@@ -22,6 +22,7 @@ import {
   getStdCureCost,
   getStressHealthState,
 } from '../engine/stressEngine';
+import { getLocationOpenStatus, getTimeOfDayInfo, resolveScheduledLocationForNpc } from '../engine/worldClock';
 import { PixelArtBox } from './PixelArtBox';
 
 interface LocationPanelProps {
@@ -185,15 +186,26 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
     location.npcIds[0] ?? null,
   );
 
-  useEffect(() => {
-    setActiveNpcId(location.npcIds[0] ?? null);
-  }, [location.id, location.npcIds]);
-
   const canDoQuarterOps = state.phase === 'business' || state.phase === 'action';
   const isBusinessPhase = state.phase === 'business';
+  const timeInfo = getTimeOfDayInfo(state.clockMinutes);
+  const openStatus = getLocationOpenStatus(location, state.clockMinutes);
   const sh = getStressHealthState(state);
   const cs = getCareerState(state);
   const inv = getInventoryState(state);
+
+  const mapLocsSameSide = config.locations.filter((l) => l.mapId === location.mapId);
+  const scheduledNpcIdsHere = config.npcs
+    .filter((npc) => {
+      const target = resolveScheduledLocationForNpc(npc, location.mapId, timeInfo.phase, mapLocsSameSide);
+      return target?.id === location.id;
+    })
+    .map((n) => n.id);
+  const mergedNpcIds = Array.from(new Set([...scheduledNpcIdsHere, ...location.npcIds]));
+
+  useEffect(() => {
+    setActiveNpcId(mergedNpcIds[0] ?? null);
+  }, [location.id, timeInfo.phase]);
 
   const localRoutes = config.routes.filter((r) => location.routeIds.includes(r.id));
   const localBusinesses = state.businesses.filter((b) =>
@@ -235,6 +247,12 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
             <strong style={{ fontSize: 16, color: 'var(--neon-cyan)' }}>
               📍 {location.name}
             </strong>
+            <span
+              className={`tag ${openStatus.open ? 'legal' : 'illegal'}`}
+              title={openStatus.hint}
+            >
+              {timeInfo.icon} {openStatus.badgeText}
+            </span>
             <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
               {location.subtitle}
             </span>
@@ -252,6 +270,12 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
           ✕ 收起面板
         </button>
       </div>
+
+      {!openStatus.open && (
+        <div className="pixel-card" style={{ borderColor: 'var(--neon-amber)', color: '#fef08a', fontSize: 12 }}>
+          🌙 {openStatus.hint}
+        </div>
+      )}
 
       {!canDoQuarterOps && (
         <div className="pixel-card" style={{ borderColor: 'var(--neon-amber)', fontSize: 12 }}>
@@ -642,10 +666,12 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
                         </select>
                         <button
                           className="pixel-btn primary"
-                          disabled={!canDoQuarterOps || state.stats.energy <= 0}
+                          disabled={!openStatus.open || !canDoQuarterOps || state.stats.energy <= 0}
                           onClick={() => onPerformAction('study_skill', { skillId: selectedSkill })}
                         >
-                          {meta.btn}（{formatMoney(getSkillTrainingCost(state.skills[selectedSkill] ?? 0))}）
+                          {!openStatus.open
+                            ? '深夜闭馆打烊'
+                            : `${meta.btn}（${formatMoney(getSkillTrainingCost(state.skills[selectedSkill] ?? 0))}）`}
                         </button>
                       </div>
                     </div>
@@ -725,6 +751,7 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
                   );
                 }
 
+                const closedNow = !openStatus.open && actId === 'stadium_sport';
                 return (
                   <div key={actId} className="pixel-card">
                     <strong style={{ fontSize: 12 }}>{meta.title}</strong>
@@ -733,10 +760,10 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
                     </div>
                     <button
                       className="pixel-btn primary"
-                      disabled={!canDoQuarterOps || state.stats.energy <= 0}
+                      disabled={closedNow || !canDoQuarterOps || state.stats.energy <= 0}
                       onClick={() => onPerformAction(actId)}
                     >
-                      {meta.btn} (1 AP)
+                      {closedNow ? '深夜已闭馆打烊' : `${meta.btn} (1 AP)`}
                     </button>
                   </div>
                 );
@@ -774,22 +801,23 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
           </section>
         )}
 
-        {/* 6. 本地常驻 NPC 对话与互动 */}
-        {location.npcIds.length > 0 && (
+        {/* 6. 本地常驻与巡逻日程 NPC 对话与互动 */}
+        {mergedNpcIds.length > 0 && (
           <section className="loc-section">
             <div className="loc-section-title">
-              <span>🗣️ 街头常客与关键人物</span>
+              <span>🗣️ 本地与当前在场人物（{timeInfo.phaseLabel}）</span>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {location.npcIds.map((nid) => {
+                {mergedNpcIds.map((nid) => {
                   const n = config.npcs.find((x) => x.id === nid);
                   if (!n) return null;
+                  const isSchedHere = scheduledNpcIdsHere.includes(nid);
                   return (
                     <button
                       key={nid}
                       className={`pixel-btn ${activeNpcId === nid ? 'primary' : ''}`}
                       onClick={() => setActiveNpcId(nid)}
                     >
-                      {n.name}
+                      {n.name}{isSchedHere ? ' · 在场' : ''}
                     </button>
                   );
                 })}

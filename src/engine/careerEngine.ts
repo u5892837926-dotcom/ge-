@@ -14,6 +14,7 @@ import {
 } from './itemModifiers';
 import type { Rng } from './rng';
 import { applyStressDelta, getEffectiveStressModifiers } from './stressEngine';
+import { isRainyQuarter } from './visualMeta';
 
 export const DEFAULT_CAREER_STATE: CareerState = {
   activeCareer: null,
@@ -356,7 +357,11 @@ export function executeDeliveryWork(
 
   const isUpscale = targetZone === 'upscale_residence';
   const basePay = isUpscale ? 4600 : 3200;
-  const pay = Math.round(basePay * ebikeMult * driveMult * lvlMult * invMods.incomeMultiplier);
+  const rainy = isRainyQuarter(state.seed, state.turn);
+  const rainMult = rainy ? 1.18 : 1;
+  const pay = Math.round(
+    basePay * ebikeMult * driveMult * lvlMult * rainMult * invMods.incomeMultiplier,
+  );
 
   let next: GameState = {
     ...state,

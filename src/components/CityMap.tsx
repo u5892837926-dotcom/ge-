@@ -8,7 +8,7 @@ import type {
   QuarterlyActionType,
   SkillKey,
 } from '../types/game';
-import { pixelAudio } from '../engine/audio';
+import { type AmbientZone, pixelAudio } from '../engine/audio';
 import { getCareerState } from '../engine/careerEngine';
 import { clamp, formatMoney, getAgeAndQuarter } from '../engine/formatters';
 import {
@@ -36,11 +36,12 @@ import {
 } from '../engine/rpgWorld';
 import { type AnimationSpeed } from '../engine/settings';
 import { getEffectiveEnergyMax } from '../engine/stressEngine';
+import { getWealthStage, isRainyQuarter } from '../engine/visualMeta';
 import {
-  getLocationActionBadges,
-  getWealthStage,
-  isRainyQuarter,
-} from '../engine/visualMeta';
+  getAmbientZoneForPoint,
+  getLocationOpenStatus,
+  getTimeOfDayInfo,
+} from '../engine/worldClock';
 import { BottomDialogueBox } from './BottomDialogueBox';
 import { LocationPanel } from './LocationPanel';
 import {
@@ -49,12 +50,14 @@ import {
   getOriginAccentColor,
   PoliceCarSprite,
 } from './MapIcons';
+import { MinimapClockWidget } from './MinimapClockWidget';
 
 interface CityMapProps {
   state: GameState;
   config: GameConfigBundle;
   animationSpeed: AnimationSpeed;
   isMapActive: boolean;
+  isRightOverlayOpen?: boolean;
   onSwitchMap: (mapId: MapId) => void;
   onMoveToLocation: (locationId: string, mapId: MapId) => void;
   onStartRoute: (routeId: string) => void;
@@ -78,6 +81,8 @@ interface CityMapProps {
   onAutoAdvance: () => void;
   onNpcInteract: (npcId: string, optionId: string) => string | void;
   onSpendSprintStamina?: () => void;
+  onStepClock?: () => void;
+  onZoneChange?: (zone: AmbientZone) => void;
   onUnlockCareer: (careerId: CareerId, locationId: string) => void;
   onSwitchCareer: (careerId: CareerId) => void;
   onThiefWork: (locationId: string) => void;
@@ -92,10 +97,10 @@ interface CityMapProps {
 }
 
 const SEASON_THEMES: Record<number, { name: string; className: string }> = {
-  1: { name: '春夜·湿润霓虹', className: 'season-q1' },
-  2: { name: '夏夜·炽热霓虹', className: 'season-q2' },
-  3: { name: '秋夜·琥珀街灯', className: 'season-q3' },
-  4: { name: '冬夜·冷冽深巷', className: 'season-q4' },
+  1: { name: '春·微风霓虹', className: 'season-q1' },
+  2: { name: '夏·炽热霓虹', className: 'season-q2' },
+  3: { name: '秋·琥珀街景', className: 'season-q3' },
+  4: { name: '冬·冷冽街巷', className: 'season-q4' },
 };
 
 const STREET_LAMPS_BY_MAP: Record<MapId, Array<{ x: number; y: number }>> = {
@@ -128,6 +133,7 @@ export const CityMap: React.FC<CityMapProps> = ({
   config,
   animationSpeed,
   isMapActive,
+  isRightOverlayOpen = false,
   onSwitchMap,
   onMoveToLocation,
   onStartRoute,
@@ -148,6 +154,8 @@ export const CityMap: React.FC<CityMapProps> = ({
   onAutoAdvance,
   onNpcInteract,
   onSpendSprintStamina,
+  onStepClock,
+  onZoneChange,
   onUnlockCareer,
   onSwitchCareer,
   onThiefWork,
@@ -165,6 +173,7 @@ export const CityMap: React.FC<CityMapProps> = ({
   const cs = getCareerState(state);
   const wealthStage = getWealthStage(state);
   const heroAccentColor = getOriginAccentColor(state.originId);
+  const timeInfo = getTimeOfDayInfo(state.clockMinutes);
 
   const activeMapId: MapId = state.activeMapId ?? origin?.startMapId ?? 'business';
   const roadNet = config.roads?.[activeMapId];
@@ -173,8 +182,8 @@ export const CityMap: React.FC<CityMapProps> = ({
     [config.locations, activeMapId],
   );
   const worldNpcs = useMemo(
-    () => buildMapNpcEntities(activeMapId, config, roadNet),
-    [activeMapId, config, roadNet],
+    () => buildMapNpcEntities(activeMapId, config, roadNet, timeInfo.phase),
+    [activeMapId, config, roadNet, timeInfo.phase],
   );
 
   const rememberedLocId =
@@ -192,14 +201,17 @@ export const CityMap: React.FC<CityMapProps> = ({
   const [zoom, setZoom] = useState<number>(1.0);
   const [nearby, setNearby] = useState<NearbyInteractable | null>(null);
   const [heroHudLocName, setHeroHudLocName] = useState<string>(currentLocation?.name ?? '');
+  const [minimapHeroPos, setMinimapHeroPos] = useState<{ x: number; y: number }>(() => {
+    const p = currentLocation
+      ? getLocationStandPoint(currentLocation, roadNet)
+      : ([50, 50] as Point2D);
+    return { x: p[0], y: p[1] };
+  });
 
-  // Viewport, Canvas, and synchronized DOM overlay refs
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
-  const bgImgCacheRef = useRef<Record<string, HTMLImageElement>>({});
 
-  // Continuous RPG hero state updated cleanly inside rAF (zero React re-renders per frame)
   const initialStand = currentLocation
     ? getLocationStandPoint(currentLocation, roadNet)
     : ([50, 50] as Point2D);
@@ -224,11 +236,15 @@ export const CityMap: React.FC<CityMapProps> = ({
 
   const keysRef = useRef<Set<string>>(new Set());
   const sprintAccumRef = useRef<number>(0);
+  const hudSyncAccumRef = useRef<number>(0);
+  const lastZoneRef = useRef<AmbientZone>('traffic');
   const nearbyKeyRef = useRef<string>('');
   const lastSyncMapRef = useRef<MapId>(activeMapId);
   const lastSyncSeedRef = useRef<number>(state.seed);
   const onSpendSprintRef = useRef(onSpendSprintStamina);
   onSpendSprintRef.current = onSpendSprintStamina;
+  const onZoneChangeRef = useRef(onZoneChange);
+  onZoneChangeRef.current = onZoneChange;
 
   const trafficRef = useRef<{
     mapId: MapId;
@@ -262,22 +278,7 @@ export const CityMap: React.FC<CityMapProps> = ({
     targetNpcId: null,
   });
 
-  // Preload crisp raster map images once
-  useEffect(() => {
-    const urls: Record<MapId, string> = {
-      business: './assets/map/city_map.png',
-      living: './assets/map/living_map.png',
-    };
-    for (const [m, url] of Object.entries(urls)) {
-      if (!bgImgCacheRef.current[m]) {
-        const img = new Image();
-        img.src = url;
-        bgImgCacheRef.current[m] = img;
-      }
-    }
-  }, []);
-
-  // Re-initialize ambient traffic & snap hero to entrance when active map or game seed changes
+  // Snap hero to entrance when active map or game seed changes
   useEffect(() => {
     const mapChanged = lastSyncMapRef.current !== activeMapId;
     const seedChanged = lastSyncSeedRef.current !== state.seed;
@@ -289,6 +290,7 @@ export const CityMap: React.FC<CityMapProps> = ({
         ? getLocationStandPoint(currentLocation, roadNet)
         : ([50, 50] as Point2D);
       heroPosRef.current = { x: stand[0], y: stand[1], facing: 'down', sprinting: false };
+      setMinimapHeroPos({ x: stand[0], y: stand[1] });
       heroWalkRef.current.active = false;
       heroWalkRef.current.destPoint = null;
       cameraRef.current.initialized = false;
@@ -325,13 +327,13 @@ export const CityMap: React.FC<CityMapProps> = ({
     }
   }, [activeMapId, state.seed, roadNet, currentLocation]);
 
-  // Handle jump-to-location requests coming from Character Profile Business tab
   useEffect(() => {
     if (!focusLocationRequest) return;
     const loc = config.locations.find((l) => l.id === focusLocationRequest.locationId);
     if (loc) {
       const stand = getLocationStandPoint(loc, config.roads?.[loc.mapId]);
       heroPosRef.current = { x: stand[0], y: stand[1], facing: 'down', sprinting: false };
+      setMinimapHeroPos({ x: stand[0], y: stand[1] });
       heroWalkRef.current.active = false;
       heroWalkRef.current.destPoint = null;
       cameraRef.current.initialized = false;
@@ -353,17 +355,20 @@ export const CityMap: React.FC<CityMapProps> = ({
     }))
     .filter((x) => x.def);
 
-  const getLocationTrends = (loc: LocationDef): string[] => {
-    const locRoutes = config.routes.filter((r) => loc.routeIds.includes(r.id));
-    const names: string[] = [];
-    for (const tr of activeTrends) {
-      if (!tr.def) continue;
-      if (locRoutes.some((r) => tr.def!.tags.some((t) => r.trendTags.includes(t)))) {
-        names.push(tr.def.name);
+  const getLocationTrends = useCallback(
+    (loc: LocationDef): string[] => {
+      const locRoutes = config.routes.filter((r) => loc.routeIds.includes(r.id));
+      const names: string[] = [];
+      for (const tr of activeTrends) {
+        if (!tr.def) continue;
+        if (locRoutes.some((r) => tr.def!.tags.some((t) => r.trendTags.includes(t)))) {
+          names.push(tr.def.name);
+        }
       }
-    }
-    return names;
-  };
+      return names;
+    },
+    [config.routes, activeTrends],
+  );
 
   const routePrimaryLocation = useMemo(() => {
     const map = new Map<string, string>();
@@ -374,6 +379,33 @@ export const CityMap: React.FC<CityMapProps> = ({
     }
     return map;
   }, [config.locations]);
+
+  const locationOpenMap = useMemo(() => {
+    const m = new Map<string, boolean>();
+    for (const loc of mapLocations) {
+      m.set(loc.id, getLocationOpenStatus(loc, state.clockMinutes).open);
+    }
+    return m;
+  }, [mapLocations, state.clockMinutes]);
+
+  const locationTrendSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const loc of mapLocations) {
+      if (getLocationTrends(loc).length > 0) s.add(loc.id);
+    }
+    return s;
+  }, [mapLocations, getLocationTrends]);
+
+  const locationBizStars = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const b of state.businesses) {
+      const locId = routePrimaryLocation.get(b.routeId);
+      if (locId) {
+        m.set(locId, Math.max(m.get(locId) ?? 0, b.level));
+      }
+    }
+    return m;
+  }, [state.businesses, routePrimaryLocation]);
 
   const highRiskBiz =
     state.businesses.find((b) => b.category === 'illegal') ??
@@ -410,7 +442,6 @@ export const CityMap: React.FC<CityMapProps> = ({
     [cs.activeCareer, state.streetTrashNodes, activeMapId],
   );
 
-  // Trigger E-key or bubble interaction on the nearest interactable entity
   const triggerNearbyInteraction = useCallback(
     (target: NearbyInteractable | null) => {
       if (!target) return;
@@ -445,7 +476,7 @@ export const CityMap: React.FC<CityMapProps> = ({
     [onCollectTrash, onSwitchMap, onMoveToLocation],
   );
 
-  // Keyboard listener for WASD / Arrow movement, Shift sprint, and E / Spacebar interact
+  // Keyboard listener for WASD / Arrow movement, Shift sprint, and E interact
   useEffect(() => {
     if (!isMapActive || state.phase === 'event' || state.phase === 'ended') {
       keysRef.current.clear();
@@ -521,10 +552,10 @@ export const CityMap: React.FC<CityMapProps> = ({
   const speedScale =
     animationSpeed === 'fast' ? 1.5 : animationSpeed === 'slow' ? 0.72 : 1.0;
 
-  // Refs synced inside rAF so the animation loop never resets on trivial React state flips
   const worldStateRef = useRef({
     rainy,
     quarter: ageInfo.quarter,
+    dayPhase: timeInfo.phase,
     heat: state.stats.heat,
     stamina: state.stats.stamina,
     wealthTier: wealthStage.tier,
@@ -536,10 +567,14 @@ export const CityMap: React.FC<CityMapProps> = ({
     thiefZones,
     zoom,
     mapLocations,
+    locationOpenMap,
+    locationTrendSet,
+    locationBizStars,
   });
   worldStateRef.current = {
     rainy,
     quarter: ageInfo.quarter,
+    dayPhase: timeInfo.phase,
     heat: state.stats.heat,
     stamina: state.stats.stamina,
     wealthTier: wealthStage.tier,
@@ -551,9 +586,12 @@ export const CityMap: React.FC<CityMapProps> = ({
     thiefZones,
     zoom,
     mapLocations,
+    locationOpenMap,
+    locationTrendSet,
+    locationBizStars,
   };
 
-  // Main 60fps HTML5 Canvas + Camera + Physics + Traffic loop
+  // Main 60fps HD-2D Diorama Canvas + Camera + Physics + Zone Audio loop
   useEffect(() => {
     if (!isMapActive) return;
 
@@ -575,7 +613,7 @@ export const CityMap: React.FC<CityMapProps> = ({
 
       const ws = worldStateRef.current;
 
-      // 1. Update ambient road traffic & sidewalk pedestrians
+      // 1. Road vehicles & sidewalk walkers
       const tr = trafficRef.current;
       if (roadNet && tr.mapId === activeMapId) {
         stepAmbientTraffic(roadNet, tr.vehicles, tr.walkers, dtSec, speedScale);
@@ -597,7 +635,7 @@ export const CityMap: React.FC<CityMapProps> = ({
         }
       }
 
-      // 2. Hero manual WASD/Arrows movement OR road/ground auto-walk
+      // 2. Hero manual WASD/Arrows or click auto-walk
       const keys = keysRef.current;
       let moveX = 0;
       let moveY = 0;
@@ -683,7 +721,28 @@ export const CityMap: React.FC<CityMapProps> = ({
         setIsMoving(heroMovingNow);
       }
 
-      // 3. Evaluate nearest interactable for E-key bubble (re-render React only when target changes)
+      // Periodic minimap dot & regional ambient sound zone sync (~4 Hz max)
+      hudSyncAccumRef.current += dtSec;
+      if (hudSyncAccumRef.current >= 0.25) {
+        hudSyncAccumRef.current = 0;
+        const zoneNow = getAmbientZoneForPoint(
+          activeMapId,
+          heroPosRef.current.x,
+          heroPosRef.current.y,
+          ws.mapLocations,
+        );
+        if (zoneNow !== lastZoneRef.current) {
+          lastZoneRef.current = zoneNow;
+          onZoneChangeRef.current?.(zoneNow);
+        }
+        setMinimapHeroPos((prev) =>
+          Math.hypot(prev.x - heroPosRef.current.x, prev.y - heroPosRef.current.y) > 0.6
+            ? { x: heroPosRef.current.x, y: heroPosRef.current.y }
+            : prev,
+        );
+      }
+
+      // 3. Nearest interactable
       const nearNow = findNearestInteractable(
         [heroPosRef.current.x, heroPosRef.current.y],
         activeMapId,
@@ -702,7 +761,7 @@ export const CityMap: React.FC<CityMapProps> = ({
         }
       }
 
-      // 4. Camera follow & HiDPI Canvas rendering
+      // 4. Camera follow & HiDPI HD-2D Canvas render
       const vp = viewportRef.current;
       const canvas = canvasRef.current;
       if (vp && canvas) {
@@ -754,8 +813,8 @@ export const CityMap: React.FC<CityMapProps> = ({
               timeSec,
               mapId: activeMapId,
               quarter: ws.quarter,
+              dayPhase: ws.dayPhase,
               rainy: ws.rainy,
-              bgImage: bgImgCacheRef.current[activeMapId] ?? null,
               roadNet,
               vehicles: tr.vehicles,
               walkers: tr.walkers,
@@ -778,6 +837,9 @@ export const CityMap: React.FC<CityMapProps> = ({
               thiefZones: ws.thiefZones,
               nearby: nearNow,
               streetLamps: STREET_LAMPS_BY_MAP[activeMapId],
+              locationOpenMap: ws.locationOpenMap,
+              locationTrendSet: ws.locationTrendSet,
+              locationBizStars: ws.locationBizStars,
             });
           }
         }
@@ -790,7 +852,6 @@ export const CityMap: React.FC<CityMapProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, [isMapActive, activeMapId, roadNet, speedScale]);
 
-  // Walk along sidewalk network from Hero's current free-roam coordinate to any point / location / NPC
   const startAutoWalkTo = (
     targetPt: Point2D,
     opts: { targetLoc?: LocationDef | null; targetNpcId?: string | null },
@@ -798,7 +859,6 @@ export const CityMap: React.FC<CityMapProps> = ({
     const startPt: Point2D = [heroPosRef.current.x, heroPosRef.current.y];
     const path = findRpgGroundPath(roadNet, startPt, targetPt);
 
-    // Also try road-network routing when going to a named location from current position
     let points = path.points;
     let totalDist = path.totalDist;
     if (opts.targetLoc && roadNet) {
@@ -895,7 +955,6 @@ export const CityMap: React.FC<CityMapProps> = ({
     const pctX = clamp((worldX / Math.max(1, rect.width)) * 100, 2, 98);
     const pctY = clamp((worldY / Math.max(1, rect.height)) * 100, 3.5, 97);
 
-    // Check if click landed near a visible street NPC
     const clickedNpc = worldNpcs.find((w) => distPct([pctX, pctY], [w.x, w.y]) <= 3.6);
     if (clickedNpc) {
       const distHeroToNpc = distPct(
@@ -938,6 +997,37 @@ export const CityMap: React.FC<CityMapProps> = ({
     ? config.locations.find((l) => l.id === openLocId) ?? null
     : null;
 
+  // Determine featured Location Info Card at top-left (hovered > nearby > current)
+  const infoFocusLoc: LocationDef | undefined =
+    (hoveredLocId ? mapLocations.find((l) => l.id === hoveredLocId) : undefined) ??
+    (nearby?.kind === 'location' ? nearby.location : undefined) ??
+    currentLocation;
+
+  const infoFocusOpen = infoFocusLoc
+    ? getLocationOpenStatus(infoFocusLoc, state.clockMinutes)
+    : null;
+  const infoFocusNpcs = infoFocusLoc
+    ? worldNpcs
+        .filter((w) => w.locationId === infoFocusLoc.id)
+        .map((w) => w.npc.name.split('（')[0])
+    : [];
+  const infoFocusVitality = infoFocusLoc
+    ? clamp(
+        (infoFocusOpen?.open ? 62 : 18) +
+          (locationTrendSet.has(infoFocusLoc.id) ? 30 : 0) +
+          (locationBizStars.get(infoFocusLoc.id) ?? 0) * 6,
+        10,
+        100,
+      )
+    : 50;
+  const infoFocusRisk = infoFocusLoc
+    ? clamp(
+        (cs.theftAlertByZone[infoFocusLoc.id] ?? 0) + Math.round(state.stats.heat * 0.45),
+        8,
+        100,
+      )
+    : 15;
+
   return (
     <main className="fullscreen-map-shell">
       {/* 精简浮动顶部状态条 */}
@@ -950,7 +1040,7 @@ export const CityMap: React.FC<CityMapProps> = ({
           <span className={`phase-pill ${phaseIndex === 3 ? 'active' : ''}`}>3.事件</span>
           <span className={`phase-pill ${phaseIndex === 4 ? 'active' : ''}`}>4.季结</span>
           <span className="phase-pill" style={{ borderColor: 'var(--neon-cyan)', color: 'var(--neon-cyan)' }}>
-            {activeMapId === 'business' ? '🗺️ 产业区' : '🏡 生活区'}
+            {activeMapId === 'business' ? '🗺️ 产业区 HD-2D' : '🏡 生活区 HD-2D'}
           </span>
           <span className="phase-pill" style={{ borderColor: 'var(--border-highlight)', color: 'var(--text-secondary)' }}>
             {rainy ? `🌧️ 雨夜 · ${season.name}` : season.name}
@@ -958,9 +1048,9 @@ export const CityMap: React.FC<CityMapProps> = ({
           {rainy && (
             <span
               className="phase-pill rain-surge-pill"
-              title="暴雨夜打车/点外卖暴增，前往生活区外卖站点跑单极易爆单！"
+              title="暴雨夜点外卖激增（外卖 +18%），露天小摊客流微减"
             >
-              ⚡ 雨夜外卖爆单{deliverySurge ? '（加成中!）' : ''}
+              ⚡ 雨夜外卖爆单{deliverySurge ? '（+18% 加成中!）' : ''} / 露天摊受阻
             </span>
           )}
         </div>
@@ -976,7 +1066,7 @@ export const CityMap: React.FC<CityMapProps> = ({
         )}
       </div>
 
-      {/* 全屏 RPG Canvas + DOM 同步映射视口 */}
+      {/* 全屏 HD-2D 微缩景观 Canvas + DOM 同步映射视口 */}
       <div className={`city-map-frame fullscreen-frame ${season.className} ${rainy ? 'weather-rainy' : ''}`}>
         {/* 像素跨区路牌按钮 */}
         {activeMapId === 'living' && (
@@ -1002,18 +1092,70 @@ export const CityMap: React.FC<CityMapProps> = ({
           </button>
         )}
 
+        {/* 左上角复古金边地点信息牌 */}
+        {infoFocusLoc && infoFocusOpen && !openedLocation && (
+          <div className="rpg-loc-info-card">
+            <div className="loc-info-head">
+              <strong style={{ color: '#fef08a', fontSize: 13 }}>📍 {infoFocusLoc.name}</strong>
+              <span className={`tag ${infoFocusOpen.open ? 'legal' : 'illegal'}`}>
+                {infoFocusOpen.badgeText}
+              </span>
+            </div>
+            <div className="loc-info-sub">{infoFocusLoc.subtitle}</div>
+            <div className="loc-info-bars">
+              <div className="loc-info-bar-row">
+                <span>客流人气</span>
+                <div className="vital-track" style={{ flex: 1, height: 7 }}>
+                  <div className="vital-fill" style={{ width: `${infoFocusVitality}%`, background: '#4ade80' }} />
+                </div>
+              </div>
+              <div className="loc-info-bar-row">
+                <span>街面警戒</span>
+                <div className="vital-track" style={{ flex: 1, height: 7 }}>
+                  <div
+                    className="vital-fill"
+                    style={{
+                      width: `${infoFocusRisk}%`,
+                      background: infoFocusRisk >= 55 ? '#ef4444' : '#f59e0b',
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+            {infoFocusNpcs.length > 0 && (
+              <div className="loc-info-npcs">
+                当前在场：{infoFocusNpcs.join('、')}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 右上角小地图（保留旧平面像素底图）+ 游戏昼夜时钟 */}
+        <MinimapClockWidget
+          activeMapId={activeMapId}
+          timeInfo={timeInfo}
+          rainy={rainy}
+          heroPos={minimapHeroPos}
+          locations={mapLocations}
+          worldNpcs={worldNpcs}
+          trendLocationIds={locationTrendSet}
+          openMap={locationOpenMap}
+          hiddenByDrawer={Boolean(openedLocation) || isRightOverlayOpen}
+          onStepClock={() => onStepClock?.()}
+          onSelectLocation={handleLocationClick}
+        />
+
         <div
           ref={viewportRef}
           className="city-map-viewport fullscreen-viewport"
           onClick={handleViewportClick}
           onWheel={handleViewportWheel}
         >
-          {/* Layer 1: HTML5 HiDPI Pixel RPG Canvas */}
+          {/* Layer 1: HD-2D 2.5D Diorama Canvas */}
           <canvas ref={canvasRef} className="rpg-world-canvas" />
 
           {/* Layer 2: Synchronized 60fps DOM Interactive Hotspots & Proximity Bubble */}
           <div ref={overlayRef} className="rpg-world-overlay">
-            {/* 保洁垃圾点击兜底按钮（除 E 键拾取外也可直接点击） */}
             {visibleTrashNodes.map((node) => (
               <button
                 key={node.id}
@@ -1033,7 +1175,6 @@ export const CityMap: React.FC<CityMapProps> = ({
               />
             ))}
 
-            {/* 街头 NPC 点击命中区（Canvas 绘制立绘/名字，DOM 提供点击寻路与悬停提示） */}
             {worldNpcs.map((wn) => (
               <button
                 key={wn.npc.id}
@@ -1055,10 +1196,10 @@ export const CityMap: React.FC<CityMapProps> = ({
               />
             ))}
 
-            {/* 区域热点牌匾 */}
             {mapLocations.map((loc) => {
               const trendNames = getLocationTrends(loc);
               const hasTrend = trendNames.length > 0;
+              const isOpenNow = locationOpenMap.get(loc.id) ?? true;
               const isNearThis =
                 (nearby?.kind === 'location' && nearby.location.id === loc.id) ||
                 loc.id === openLocId;
@@ -1068,19 +1209,19 @@ export const CityMap: React.FC<CityMapProps> = ({
               );
               const localNetSum = localBusinesses.reduce((s, b) => s + b.lastQuarterNet, 0);
               const isDeliveryRainSurge = rainy && loc.id === 'delivery_hub';
+              const isStallRainDrag = rainy && (loc.id === 'night_market' || loc.id === 'urban_village');
               const isPoliceAlert =
                 (loc.id === 'police_station' && state.stats.heat >= 40) ||
                 (loc.id === 'dock_suburb' && state.stats.heat >= 55);
               const isDangerAlert =
                 (loc.id === 'police_station' && state.stats.heat >= 60) ||
                 policeParkedLocId === loc.id;
-              const actionBadges = getLocationActionBadges(loc, config);
 
               return (
                 <button
                   key={loc.id}
                   type="button"
-                  className={`map-hotspot ${isNearThis ? 'current' : ''} ${hasTrend ? 'trending' : ''} ${isPoliceAlert ? 'heat-warn' : ''} ${isDangerAlert ? 'heat-danger' : ''} ${isDeliveryRainSurge ? 'rain-hot' : ''}`}
+                  className={`map-hotspot ${isNearThis ? 'current' : ''} ${hasTrend ? 'trending' : ''} ${isPoliceAlert ? 'heat-warn' : ''} ${isDangerAlert ? 'heat-danger' : ''} ${isDeliveryRainSurge ? 'rain-hot' : ''} ${!isOpenNow ? 'closed-night' : ''}`}
                   style={{ left: `${loc.x}%`, top: `${loc.y}%` }}
                   onMouseEnter={() => {
                     setHoveredLocId(loc.id);
@@ -1094,19 +1235,11 @@ export const CityMap: React.FC<CityMapProps> = ({
                 >
                   {hasTrend && <span className="trend-gold-ring" />}
 
-                  {isHovered && (
-                    <div className="hotspot-hover-tip">
-                      <div className="tip-title">{loc.name} · {loc.subtitle}</div>
-                      <div className="tip-badges">
-                        {actionBadges.map((b) => (
-                          <span key={b} className="tip-badge">{b}</span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
                   {isDeliveryRainSurge && (
                     <span className="hotspot-rain-badge">🌧️ 爆单!</span>
+                  )}
+                  {!isDeliveryRainSurge && isStallRainDrag && (
+                    <span className="hotspot-rain-badge warn">🌧️ 客少</span>
                   )}
 
                   <div className="hotspot-header">
@@ -1115,6 +1248,7 @@ export const CityMap: React.FC<CityMapProps> = ({
                       heatLevel={loc.id === 'police_station' ? state.stats.heat : 0}
                     />
                     <span className="hotspot-name">{loc.name}</span>
+                    {!isOpenNow && <span title="深夜已闭店">🌙</span>}
                     {hasTrend && (
                       <span className="hotspot-trend-badge" title={`风口：${trendNames.join(' / ')}`}>
                         🔥
@@ -1158,11 +1292,12 @@ export const CityMap: React.FC<CityMapProps> = ({
                       <PoliceCarSprite alertLabel="警方已盯梢此产业门口！" />
                     </div>
                   )}
+
+                  {isHovered && <span className="sr-only">{loc.subtitle}</span>}
                 </button>
               );
             })}
 
-            {/* 近距离交互 E 键气泡 */}
             {nearby && !openNpcId && state.phase !== 'event' && (
               <button
                 type="button"

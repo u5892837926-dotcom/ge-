@@ -133,6 +133,7 @@ export function createNewGame(
     turn: 1,
     maxTurns: 168,
     phase: 'business',
+    clockMinutes: 510, // 08:30 清晨开局
     originId: origin.id,
     activeMapId: startMapId,
     currentLocationId: startLocationId,
@@ -245,6 +246,7 @@ export function proceedToActionPhase(
   return {
     ...state,
     phase: 'action',
+    clockMinutes: Math.max(state.clockMinutes ?? 510, 1020), // 进入行动推进至黄昏/晚间 17:00
   };
 }
 
@@ -345,6 +347,7 @@ export function advanceToEventPhase(
   next = {
     ...next,
     phase: 'event',
+    clockMinutes: 1320, // 22:00 深夜事件结算
     currentEventId: event.id,
     chainQueue: nextChainQueue,
   };
@@ -410,6 +413,7 @@ export function startNextQuarter(
     ...state,
     turn: nextTurn,
     phase: 'business',
+    clockMinutes: 510, // 新季度 08:30 清晨
     activeTrends,
     partTimeCountThisTurn: 0,
     partTimeIncomeThisTurn: 0,

@@ -1,3 +1,5 @@
+export type AmbientZone = 'traffic' | 'park' | 'nightmarket' | 'harbor';
+
 export type PixelSfxType =
   | 'click'
   | 'hover'
@@ -15,12 +17,16 @@ class PixelAudioEngine {
   private sfxEnabled = true;
   private ambientEnabled = true;
   private isRainy = false;
+  private zone: AmbientZone = 'traffic';
   private unlocked = false;
   private lastHoverAt = 0;
 
   private ambientGain: GainNode | null = null;
   private rainFilter: BiquadFilterNode | null = null;
   private rainGain: GainNode | null = null;
+  private droneOsc: OscillatorNode | null = null;
+  private droneGain: GainNode | null = null;
+  private chirpTimer: number | null = null;
   private ambientStarted = false;
 
   private getContext(): AudioContext | null {
@@ -51,7 +57,12 @@ class PixelAudioEngine {
     }
   }
 
-  public setConfig(opts: { sfxEnabled?: boolean; ambientEnabled?: boolean; isRainy?: boolean }): void {
+  public setConfig(opts: {
+    sfxEnabled?: boolean;
+    ambientEnabled?: boolean;
+    isRainy?: boolean;
+    zone?: AmbientZone;
+  }): void {
     if (opts.sfxEnabled !== undefined) {
       this.sfxEnabled = opts.sfxEnabled;
     }
@@ -59,19 +70,56 @@ class PixelAudioEngine {
       this.ambientEnabled = opts.ambientEnabled;
       this.syncAmbient();
     }
+    if (opts.zone !== undefined && opts.zone !== this.zone) {
+      this.zone = opts.zone;
+      this.syncZoneTone();
+    }
     if (opts.isRainy !== undefined && opts.isRainy !== this.isRainy) {
       this.isRainy = opts.isRainy;
-      this.syncRainBalance();
+      this.syncZoneTone();
     }
   }
 
-  private syncRainBalance(): void {
+  private syncZoneTone(): void {
     const ctx = this.ctx;
     if (!ctx || !this.rainFilter || !this.rainGain) return;
     const now = ctx.currentTime;
+    const baseFilter =
+      this.zone === 'harbor'
+        ? 340
+        : this.zone === 'park'
+          ? 760
+          : this.zone === 'nightmarket'
+            ? 1150
+            : 480;
+    const targetFreq = this.isRainy ? Math.max(1850, baseFilter + 900) : baseFilter;
+    const targetGain = this.isRainy
+      ? 0.048
+      : this.zone === 'nightmarket'
+        ? 0.028
+        : this.zone === 'park'
+          ? 0.014
+          : 0.022;
+    const droneFreq =
+      this.zone === 'harbor'
+        ? 55.0
+        : this.zone === 'nightmarket'
+          ? 82.41
+          : this.zone === 'park'
+            ? 98.0
+            : 65.41;
+
     try {
-      this.rainFilter.frequency.setTargetAtTime(this.isRainy ? 1900 : 480, now, 0.35);
-      this.rainGain.gain.setTargetAtTime(this.isRainy ? 0.048 : 0.022, now, 0.35);
+      this.rainFilter.frequency.setTargetAtTime(targetFreq, now, 0.4);
+      this.rainGain.gain.setTargetAtTime(targetGain, now, 0.4);
+      if (this.droneOsc && this.droneGain) {
+        this.droneOsc.frequency.setTargetAtTime(droneFreq, now, 0.5);
+        this.droneGain.gain.setTargetAtTime(
+          this.zone === 'park' ? 0.008 : 0.014,
+          now,
+          0.4,
+        );
+      }
     } catch {
       // ignore closed context
     }
@@ -147,6 +195,22 @@ class PixelAudioEngine {
       droneFilter.connect(droneGain);
       droneGain.connect(master);
       osc.start();
+      this.droneOsc = osc;
+      this.droneGain = droneGain;
+      this.syncZoneTone();
+
+      // Gentle occasional park bird chirp or night-market shimmer when ambient audio is active
+      if (this.chirpTimer === null && typeof window !== 'undefined') {
+        this.chirpTimer = window.setInterval(() => {
+          if (!this.ambientEnabled || !this.unlocked || document.hidden) return;
+          if (this.zone === 'park' && !this.isRainy) {
+            this.tone(1760, 2240, 0.06, { type: 'sine', gain: 0.015 });
+            this.tone(2100, 1850, 0.055, { type: 'sine', gain: 0.012, delaySec: 0.09 });
+          } else if (this.zone === 'nightmarket') {
+            this.tone(523.25, 659.25, 0.045, { type: 'triangle', gain: 0.009 });
+          }
+        }, 4200);
+      }
     } catch {
       this.ambientStarted = false;
     }

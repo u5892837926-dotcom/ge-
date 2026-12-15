@@ -20,6 +20,7 @@ export type RouteCategory = 'legal' | 'gray' | 'illegal';
 export type TurnPhase = 'business' | 'action' | 'event' | 'summary' | 'ended';
 
 export type MapId = 'business' | 'living';
+export type DayPhase = 'dawn' | 'day' | 'dusk' | 'night';
 
 export type CareerId = 'thief' | 'security' | 'delivery' | 'cleaner';
 
@@ -619,6 +620,7 @@ export interface GameState {
   turn: number;
   maxTurns: number;
   phase: TurnPhase;
+  clockMinutes?: number;
   originId: string;
   activeMapId?: MapId;
   currentLocationId?: string;

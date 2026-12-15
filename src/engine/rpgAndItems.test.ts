@@ -15,6 +15,7 @@ import {
 } from './inventoryEngine';
 import { executeNpcInteraction, getNpcDialogueState, getNpcFavorability } from './npcEngine';
 import { createRng } from './rng';
+import { DIORAMA_BUILDINGS } from './dioramaBuildings';
 import {
   buildMapNpcEntities,
   computeCameraTransform,
@@ -25,6 +26,12 @@ import {
   segmentHitsBuilding,
   trySlideMoveHero,
 } from './rpgWorld';
+import {
+  getAmbientZoneForPoint,
+  getLocationOpenStatus,
+  getTimeOfDayInfo,
+  stepNextTimeSlot,
+} from './worldClock';
 
 function loadFullDiskConfig(): GameConfigBundle {
   const dataDir = path.resolve(process.cwd(), 'public/data');
@@ -271,5 +278,62 @@ describe('v5 Merged 16 Origins, 43 Item Effects & Step 3 RPG World Mechanics', (
     const camOut = computeCameraTransform(1280, 720, [50, 50], 0.75);
     expect(camOut.scale).toBe(0.75);
     expect(camOut.tx).toBeCloseTo((1280 - 1280 * 0.75) * 0.5, 2);
+  });
+
+  it('Step 4 活世界时钟、深夜营业、NPC日程迁移、区域音效与 HD-2D 建筑映射正确', () => {
+    // 1. 昼夜四档流转
+    let mins = 480; // 08:00 dawn
+    expect(getTimeOfDayInfo(mins).phase).toBe('dawn');
+    mins = stepNextTimeSlot(mins);
+    expect(getTimeOfDayInfo(mins).phase).toBe('day');
+    mins = stepNextTimeSlot(mins);
+    expect(getTimeOfDayInfo(mins).phase).toBe('dusk');
+    mins = stepNextTimeSlot(mins);
+    expect(getTimeOfDayInfo(mins).phase).toBe('night');
+    expect(getTimeOfDayInfo(mins).isLateNight).toBe(true);
+    mins = stepNextTimeSlot(mins);
+    expect(getTimeOfDayInfo(mins).phase).toBe('dawn');
+
+    // 2. 深夜部分日间点关闭、灰色与夜市开放
+    const univ = config.locations.find((l) => l.id === 'university_town')!;
+    const market = config.locations.find((l) => l.id === 'night_market')!;
+    const hospital = config.locations.find((l) => l.id === 'hospital')!;
+    expect(getLocationOpenStatus(univ, 750).open).toBe(true);
+    expect(getLocationOpenStatus(univ, 1350).open).toBe(false);
+    expect(getLocationOpenStatus(market, 1350).open).toBe(true);
+    expect(getLocationOpenStatus(hospital, 1350).open).toBe(true);
+
+    // 3. NPC 日程换地点且始终站在可行走区
+    const dayNpcs = buildMapNpcEntities('business', config, config.roads!.business, 'day');
+    const nightNpcs = buildMapNpcEntities('business', config, config.roads!.business, 'night');
+    const copDay = dayNpcs.find((n) => n.npc.id === 'district_cop');
+    const copNight = nightNpcs.find((n) => n.npc.id === 'district_cop');
+    expect(copDay?.locationId).toBe('police_station');
+    expect(copNight?.locationId).toBe('night_market');
+    for (const wn of nightNpcs) {
+      expect(isHeroPosWalkable([wn.x, wn.y], config.roads!.business)).toBe(true);
+    }
+
+    // 3b. Ensure zero co-located NPC stacking on either map across all 4 day phases
+    for (const mapId of ['business', 'living'] as const) {
+      for (const phase of ['dawn', 'day', 'dusk', 'night'] as const) {
+        const list = buildMapNpcEntities(mapId, config, config.roads![mapId], phase);
+        for (let i = 0; i < list.length; i++) {
+          for (let j = i + 1; j < list.length; j++) {
+            const d = Math.hypot(list[i].x - list[j].x, list[i].y - list[j].y);
+            expect(d).toBeGreaterThanOrEqual(5.5);
+          }
+        }
+      }
+    }
+
+    // 4. 分区环境音识别与 HD-2D 建筑映射校验
+    expect(getAmbientZoneForPoint('living', 56, 25, config.locations)).toBe('park');
+    expect(getAmbientZoneForPoint('business', 58, 86, config.locations)).toBe('nightmarket');
+    expect(getAmbientZoneForPoint('business', 12, 14, config.locations)).toBe('harbor');
+    const locSet = new Set(config.locations.map((l) => l.id));
+    for (const b of [...DIORAMA_BUILDINGS.business, ...DIORAMA_BUILDINGS.living]) {
+      expect(locSet.has(b.locationId)).toBe(true);
+    }
   });
 });

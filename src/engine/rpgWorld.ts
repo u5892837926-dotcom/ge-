@@ -1,4 +1,5 @@
 import type {
+  DayPhase,
   GameConfigBundle,
   LocationDef,
   MapId,
@@ -15,6 +16,7 @@ import {
   type HeroWalkPathResult,
   type Point2D,
 } from './roadGraph';
+import { resolveScheduledLocationForNpc } from './worldClock';
 
 export type HeroFacingDir = 'down' | 'up' | 'left' | 'right';
 
@@ -229,14 +231,17 @@ export function buildMapNpcEntities(
   mapId: MapId,
   config: GameConfigBundle,
   net?: RoadNetworkDef,
+  dayPhase: DayPhase = 'day',
 ): WorldNpcEntity[] {
   const mapLocs = config.locations.filter((l) => l.mapId === mapId);
   const placedNpcs = new Set<string>();
   const entities: WorldNpcEntity[] = [];
 
   for (const npc of config.npcs) {
+    const schedLoc = resolveScheduledLocationForNpc(npc, mapId, dayPhase, mapLocs);
     const preferredLocId = NPC_PREFERRED_LOCATION[npc.id]?.[mapId];
     const hostLoc =
+      schedLoc ??
       mapLocs.find((l) => l.id === preferredLocId && l.npcIds.includes(npc.id)) ??
       mapLocs.find((l) => l.npcIds.includes(npc.id));
 
@@ -246,40 +251,46 @@ export function buildMapNpcEntities(
     const stand = getLocationStandPoint(hostLoc, net);
     const sameSpotCount = entities.filter((e) => e.locationId === hostLoc.id).length;
     const xSign = sameSpotCount % 2 === 0 ? -1 : 1;
-    const offsets: Point2D[] = [
-      [xSign * 6.5, 1.5],
-      [-xSign * 6.5, 1.5],
-      [xSign * 8.0, 2.5],
-      [-xSign * 8.0, 2.5],
-      [xSign * 4.8, 3.8],
-      [-xSign * 4.8, 3.8],
-      [xSign * 3.8, 0.8],
-      [0, 4.2],
-    ];
 
-    let npcPos: Point2D = stand;
-    let fallbackPos: Point2D | null = null;
-    for (const [ox, oy] of offsets) {
-      const cand: Point2D = [clamp(stand[0] + ox, 3, 97), clamp(stand[1] + oy, 4, 96)];
+    // Candidate ring search so co-located NPCs never stack or overlap location plaques
+    const candidates: Point2D[] = [];
+    for (const r of [5.5, 8.0, 10.5, 13.0, 16.0, 19.5]) {
+      for (let i = 0; i < 16; i++) {
+        const ang = (i / 16) * Math.PI * 2 + (xSign < 0 ? 0.25 : 2.9);
+        candidates.push([
+          clamp(stand[0] + Math.cos(ang) * r, 3.2, 96.8),
+          clamp(stand[1] + Math.sin(ang) * (r * 0.72), 4.2, 95.8),
+        ]);
+      }
+    }
+    if (net) {
+      for (const coord of Object.values(net.walkNodes)) {
+        candidates.push([coord[0], coord[1]]);
+      }
+    }
+
+    let npcPos: Point2D | null = null;
+    let bestPeerFallback: Point2D | null = null;
+    for (const cand of candidates) {
       if (!isHeroPosWalkable(cand, net)) continue;
-      if (!fallbackPos) fallbackPos = cand;
-      const clearOfPlaque = distPct(cand, [hostLoc.x, hostLoc.y]) >= 6.5;
-      const clearOfPeers = entities.every((e) => distPct(cand, [e.x, e.y]) >= 5.0);
-      if (clearOfPlaque && clearOfPeers) {
+      const clearOfPeers = entities.every((e) => distPct(cand, [e.x, e.y]) >= 6.0);
+      const clearOfPlaque = distPct(cand, [hostLoc.x, hostLoc.y]) >= 6.4;
+      if (clearOfPeers && clearOfPlaque) {
         npcPos = cand;
         break;
       }
+      if (!bestPeerFallback && clearOfPeers) {
+        bestPeerFallback = cand;
+      }
     }
-    if (npcPos === stand && fallbackPos) {
-      npcPos = fallbackPos;
-    }
+    const finalPos = npcPos ?? bestPeerFallback ?? stand;
 
     const palette = FACTION_COLORS[npc.faction] ?? FACTION_COLORS.street;
     entities.push({
       npc,
       locationId: hostLoc.id,
-      x: npcPos[0],
-      y: npcPos[1],
+      x: finalPos[0],
+      y: finalPos[1],
       shirtColor: palette.shirt,
       accentColor: palette.accent,
     });

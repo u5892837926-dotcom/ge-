@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CareerId, GameConfigBundle, GameState, MapId, SkillKey } from './types/game';
-import { pixelAudio } from './engine/audio';
+import { type AmbientZone, pixelAudio } from './engine/audio';
+import { stepNextTimeSlot } from './engine/worldClock';
 import { loadGameConfig, validateConfigIntegrity } from './engine/dataLoader';
 import {
   advanceToEventPhase,
@@ -149,6 +150,7 @@ export function App() {
   const [hudPopups, setHudPopups] = useState<Array<{ id: number; delta: number }>>([]);
   const [trophyToast, setTrophyToast] = useState<MilestoneDef | null>(null);
   const [dismissedSettlementTurn, setDismissedSettlementTurn] = useState<number | null>(null);
+  const [ambientZone, setAmbientZone] = useState<AmbientZone>('traffic');
   const [tipIndex, setTipIndex] = useState(0);
 
   const seenMilestonesRef = useRef<{ seed: number; ids: Set<string> }>({
@@ -194,8 +196,26 @@ export function App() {
       sfxEnabled: settings.sfxEnabled,
       ambientEnabled: settings.ambientEnabled,
       isRainy: rainy,
+      zone: ambientZone,
     });
-  }, [settings.sfxEnabled, settings.ambientEnabled, gameState]);
+  }, [settings.sfxEnabled, settings.ambientEnabled, gameState, ambientZone]);
+
+  // Passive gentle day/night clock tick while exploring the live city map
+  useEffect(() => {
+    if (screen !== 'playing' || playingView !== 'map' || !gameState) return;
+    if (gameState.phase === 'event' || gameState.phase === 'ended') return;
+    const t = window.setInterval(() => {
+      setGameState((prev) =>
+        prev
+          ? {
+              ...prev,
+              clockMinutes: ((prev.clockMinutes ?? 510) + 15) % 1440,
+            }
+          : prev,
+      );
+    }, 24000);
+    return () => window.clearInterval(t);
+  }, [screen, playingView, gameState?.phase]);
 
   // Cash change float popup inside HUD
   useEffect(() => {
@@ -806,6 +826,18 @@ export function App() {
                   setPlayingView('profile');
                 }}
                 onToggleLogsDrawer={() => setShowLogsDrawer((v) => !v)}
+                onStepClock={() => {
+                  setGameState((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          clockMinutes: stepNextTimeSlot(prev.clockMinutes),
+                        }
+                      : prev,
+                  );
+                }}
+                onZoneChange={(z) => setAmbientZone(z)}
+                isRightOverlayOpen={gameState.phase === 'event' || showLogsDrawer}
               />
 
               {/* 地图上右侧滑入浮层：触发事件卡或用户手动展开日志 */}

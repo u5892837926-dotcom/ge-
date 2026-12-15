@@ -1,4 +1,11 @@
-import type { MapId, RoadNetworkDef, TrashNode } from '../types/game';
+import type { DayPhase, MapId, RoadNetworkDef, TrashNode } from '../types/game';
+import {
+  bakeDioramaGround,
+  DIORAMA_BUILDINGS,
+  DIORAMA_PROPS,
+  drawDioramaBuilding,
+  drawDioramaProp,
+} from './dioramaBuildings';
 import {
   getVehicleRenderCoords,
   getWalkerRenderCoords,
@@ -18,8 +25,8 @@ export interface RpgRenderFrameInput {
   timeSec: number;
   mapId: MapId;
   quarter: number;
+  dayPhase: DayPhase;
   rainy: boolean;
-  bgImage: HTMLImageElement | null;
   roadNet?: RoadNetworkDef;
   vehicles: AmbientVehicleState[];
   walkers: AmbientWalkerState[];
@@ -42,14 +49,21 @@ export interface RpgRenderFrameInput {
   thiefZones: Array<{ x: number; y: number; alert: number }>;
   nearby: NearbyInteractable | null;
   streetLamps: Array<{ x: number; y: number }>;
+  locationOpenMap: Map<string, boolean>;
+  locationTrendSet: Set<string>;
+  locationBizStars: Map<string, number>;
 }
 
-const SEASON_TINT: Record<number, string> = {
-  1: 'rgba(16, 185, 129, 0.06)',
-  2: 'rgba(236, 72, 153, 0.07)',
-  3: 'rgba(245, 158, 11, 0.08)',
-  4: 'rgba(56, 189, 248, 0.10)',
-};
+const groundCache: {
+  key: string;
+  canvas: HTMLCanvasElement | null;
+} = { key: '', canvas: null };
+
+let blurBufferCanvas: HTMLCanvasElement | null = null;
+
+function getDepthScale(pctY: number): number {
+  return 0.85 + Math.max(0, Math.min(100, pctY)) * 0.0028;
+}
 
 function drawPixelPerson(
   ctx: CanvasRenderingContext2D,
@@ -69,21 +83,22 @@ function drawPixelPerson(
   },
 ) {
   const u = opts.scalePx;
-  const bob = opts.isMoving ? Math.abs(Math.sin(opts.walkPhase)) * -1.4 * u : Math.sin(opts.walkPhase * 0.35) * 0.35 * u;
+  const bob = opts.isMoving
+    ? Math.abs(Math.sin(opts.walkPhase)) * -1.5 * u
+    : Math.sin(opts.walkPhase * 0.35) * 0.35 * u;
   const stride = opts.isMoving ? Math.sin(opts.walkPhase) * 1.15 * u : 0;
 
-  // Ground oval shadow
-  ctx.fillStyle = 'rgba(4, 6, 12, 0.68)';
+  // Soft diorama drop shadow
+  ctx.fillStyle = 'rgba(4, 6, 12, 0.58)';
   ctx.beginPath();
-  ctx.ellipse(px, py + 0.5 * u, 4.2 * u, 1.45 * u, 0, 0, Math.PI * 2);
+  ctx.ellipse(px, py + 0.5 * u, 4.4 * u, 1.5 * u, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Optional interaction highlight ring at feet
   if (opts.highlightColor) {
     ctx.strokeStyle = opts.highlightColor;
-    ctx.lineWidth = Math.max(1.5, u * 0.6);
+    ctx.lineWidth = Math.max(1.5, u * 0.58);
     ctx.beginPath();
-    ctx.ellipse(px, py + 0.5 * u, 5.6 * u, 2.0 * u, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, py + 0.5 * u, 5.8 * u, 2.1 * u, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
 
@@ -109,9 +124,9 @@ function drawPixelPerson(
   const torsoH = opts.wealthTier === 3 ? 5.6 * u : 4.5 * u;
   ctx.fillRect(px - 2.6 * u, baseY - 7.6 * u, 5.2 * u, torsoH);
 
-  // Shirt / Apron / Suit Tie / Tycoon Collar
+  // Clothing stage
   if (opts.wealthTier === 0 && !opts.isNpc) {
-    ctx.fillStyle = '#fef08a'; // apron
+    ctx.fillStyle = '#fef08a';
     ctx.fillRect(px - 1.7 * u, baseY - 6.8 * u, 3.4 * u, 3.8 * u);
     ctx.fillStyle = '#f59e0b';
     ctx.fillRect(px - 1.4 * u, baseY - 7.6 * u, 0.8 * u, 1.0 * u);
@@ -136,7 +151,6 @@ function drawPixelPerson(
   ctx.fillStyle = '#e5b893';
   ctx.fillRect(px - 2.3 * u, baseY - 11.8 * u, 4.6 * u, 4.2 * u);
 
-  // Hair & Directional Face Details
   ctx.fillStyle = '#151822';
   if (opts.facing === 'up') {
     ctx.fillRect(px - 2.5 * u, baseY - 12.6 * u, 5.0 * u, 4.6 * u);
@@ -155,11 +169,36 @@ function drawPixelPerson(
     }
   }
 
-  // Origin Accent Cap for tier 0 / hero badge
   if (!opts.isNpc && opts.wealthTier === 0) {
     ctx.fillStyle = opts.trim;
     ctx.fillRect(px - 2.8 * u, baseY - 13.3 * u, 5.6 * u, 1.2 * u);
   }
+}
+
+function drawPoliceCruiser(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  unit: number,
+  timeSec: number,
+) {
+  const bw = 7.4 * unit;
+  const bh = 3.8 * unit;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(-bw * 0.5 + 1, -bh * 0.5 + 1.5, bw, bh);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-bw * 0.12, -bh * 0.5, bw * 0.35, bh);
+
+  const flashRed = Math.floor(timeSec * 6) % 2 === 0;
+  ctx.fillStyle = flashRed ? '#ef4444' : '#38bdf8';
+  ctx.fillRect(-bw * 0.14, -bh * 0.65, bw * 0.18, bh * 0.35);
+  ctx.fillStyle = flashRed ? '#38bdf8' : '#ef4444';
+  ctx.fillRect(bw * 0.04, -bh * 0.65, bw * 0.18, bh * 0.35);
+  ctx.restore();
 }
 
 export function renderRpgWorld(input: RpgRenderFrameInput): void {
@@ -171,9 +210,9 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
     camTy,
     scale,
     timeSec,
-    quarter,
+    mapId,
+    dayPhase,
     rainy,
-    bgImage,
     roadNet,
     vehicles,
     walkers,
@@ -188,51 +227,69 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
     thiefZones,
     nearby,
     streetLamps,
+    locationOpenMap,
+    locationTrendSet,
+    locationBizStars,
   } = input;
+
+  // Bake or reuse offscreen diorama terrain slab
+  const gKey = `${mapId}_${Math.round(width)}x${Math.round(height)}`;
+  if (!groundCache.canvas || groundCache.key !== gKey) {
+    groundCache.canvas = bakeDioramaGround(mapId, width, height, roadNet);
+    groundCache.key = gKey;
+  }
 
   ctx.save();
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = '#070910';
   ctx.fillRect(0, 0, width, height);
 
-  // World-space transform matching synchronized DOM overlay
   ctx.translate(camTx, camTy);
   ctx.scale(scale, scale);
 
   const toX = (pctX: number) => (pctX / 100) * width;
   const toY = (pctY: number) => (pctY / 100) * height;
-  const spriteUnit = clampMin(width / 360, 2.1);
+  const baseUnit = Math.max(2.1, width / 360);
 
-  // 1. Background Pixel City Raster (crisp nearest-neighbor)
-  ctx.imageSmoothingEnabled = false;
-  if (bgImage && bgImage.complete && bgImage.naturalWidth > 0) {
-    ctx.drawImage(bgImage, 0, 0, width, height);
+  // 1. Baked HD-2D Oblique Ground, Harbor, Lawns, Cobblestones & Sunken Roads
+  if (groundCache.canvas) {
+    ctx.drawImage(groundCache.canvas, 0, 0, width, height);
+  }
+
+  // Animated water shimmer ripples (business harbor & living park pond)
+  ctx.fillStyle = 'rgba(125, 211, 252, 0.24)';
+  if (mapId === 'business') {
+    for (let i = 0; i < 7; i++) {
+      const rx = toX(4 + ((i * 3.8 + timeSec * 1.1) % 24));
+      const ry = toY(3 + (i % 4) * 2.4);
+      ctx.fillRect(rx, ry, 14, 2);
+    }
   } else {
-    ctx.fillStyle = '#0b101d';
-    ctx.fillRect(0, 0, width, height);
+    for (let i = 0; i < 4; i++) {
+      const rx = toX(45 + ((i * 2.5 + timeSec * 0.9) % 8));
+      const ry = toY(18.5 + (i % 3) * 1.8);
+      ctx.fillRect(rx, ry, 10, 2);
+    }
   }
 
-  // 2. Season tint overlay
-  ctx.fillStyle = SEASON_TINT[quarter] ?? SEASON_TINT[1];
-  ctx.fillRect(0, 0, width, height);
-
-  // 3. Streetlamp halos
-  const lampPulse = 0.72 + Math.sin(timeSec * 2.2) * 0.22;
-  for (const lamp of streetLamps) {
-    const lx = toX(lamp.x);
-    const ly = toY(lamp.y);
-    const r = 34 * spriteUnit * 0.45;
-    const grad = ctx.createRadialGradient(lx, ly, 2, lx, ly, r);
-    grad.addColorStop(0, `rgba(255, 204, 96, ${(0.24 * lampPulse).toFixed(3)})`);
-    grad.addColorStop(0.55, `rgba(255, 175, 50, ${(0.08 * lampPulse).toFixed(3)})`);
-    grad.addColorStop(1, 'rgba(255, 175, 50, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(lx, ly, r, 0, Math.PI * 2);
-    ctx.fill();
+  // Wet ground neon puddle reflections when rainy
+  const buildings = DIORAMA_BUILDINGS[mapId] ?? [];
+  if (rainy) {
+    for (const b of buildings) {
+      if (locationOpenMap.get(b.locationId) === false) continue;
+      const cx = toX((b.x1 + b.x2) * 0.5);
+      const ry = toY(b.y2 + 2.2);
+      const puddleGrad = ctx.createRadialGradient(cx, ry, 2, cx, ry, 26);
+      puddleGrad.addColorStop(0, `${b.neonColor}44`);
+      puddleGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = puddleGrad;
+      ctx.beginPath();
+      ctx.ellipse(cx, ry, 28, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
-  // 4. Thief stealth perimeter zones (when Thief active)
+  // 2. Thief stealth zones & ground-click breadcrumb path
   for (const tz of thiefZones) {
     const tx = toX(tz.x);
     const ty = toY(tz.y);
@@ -244,15 +301,14 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
     ctx.lineWidth = 2;
     ctx.setLineDash([5, 4]);
     ctx.beginPath();
-    ctx.ellipse(tx, ty, 38, 22, 0, 0, Math.PI * 2);
+    ctx.ellipse(tx, ty, 38, 20, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
   }
 
-  // 5. Auto-walk breadcrumb path & ground destination ring
   if (walkPathPoints.length >= 2 && walkDestPoint) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(42, 232, 220, 0.72)';
+    ctx.strokeStyle = 'rgba(42, 232, 220, 0.78)';
     ctx.lineWidth = 2.5;
     ctx.setLineDash([6, 6]);
     ctx.lineDashOffset = -timeSec * 26;
@@ -275,51 +331,49 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
     ctx.restore();
   }
 
-  // 6. Road traffic vehicles (strictly bounded within viewport cull)
+  // 3. Road Traffic Vehicles
   if (roadNet) {
     for (const v of vehicles) {
       const { x, y, angleDeg } = getVehicleRenderCoords(v, roadNet);
       const vx = toX(x);
       const vy = toY(y);
+      const dScale = getDepthScale(y);
       ctx.save();
       ctx.translate(vx, vy);
       ctx.rotate((angleDeg * Math.PI) / 180);
 
-      const bw = (v.kind === 'van' ? 7.4 : 6.2) * spriteUnit;
-      const bh = 3.2 * spriteUnit;
+      const bw = (v.kind === 'van' ? 7.4 : 6.2) * baseUnit * dScale;
+      const bh = 3.2 * baseUnit * dScale;
 
-      // Headlight beam
-      const hGrad = ctx.createLinearGradient(bw * 0.5, 0, bw * 0.5 + 16, 0);
-      hGrad.addColorStop(0, 'rgba(254, 240, 138, 0.55)');
-      hGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
-      ctx.fillStyle = hGrad;
-      ctx.beginPath();
-      ctx.moveTo(bw * 0.4, -bh * 0.35);
-      ctx.lineTo(bw * 0.4 + 16, -bh * 0.9);
-      ctx.lineTo(bw * 0.4 + 16, bh * 0.9);
-      ctx.lineTo(bw * 0.4, bh * 0.35);
-      ctx.closePath();
-      ctx.fill();
+      if (dayPhase !== 'day') {
+        const hGrad = ctx.createLinearGradient(bw * 0.5, 0, bw * 0.5 + 22, 0);
+        hGrad.addColorStop(0, 'rgba(254, 240, 138, 0.65)');
+        hGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.fillStyle = hGrad;
+        ctx.beginPath();
+        ctx.moveTo(bw * 0.4, -bh * 0.35);
+        ctx.lineTo(bw * 0.4 + 22, -bh * 1.15);
+        ctx.lineTo(bw * 0.4 + 22, bh * 1.15);
+        ctx.lineTo(bw * 0.4, bh * 0.35);
+        ctx.closePath();
+        ctx.fill();
+      }
 
-      // Car body
       ctx.fillStyle = v.color;
       ctx.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
       ctx.strokeStyle = '#090d16';
       ctx.lineWidth = 1;
       ctx.strokeRect(-bw * 0.5, -bh * 0.5, bw, bh);
-      // Windshield
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(bw * 0.05, -bh * 0.35, bw * 0.25, bh * 0.7);
-      // Taillight glow
       ctx.fillStyle = '#ff3e8a';
       ctx.fillRect(-bw * 0.5 - 1.5, -bh * 0.35, 2, bh * 0.7);
       ctx.restore();
     }
 
-    // Patrol Police Cruiser
     if (showPolicePatrol && policeCar) {
       const pc = getVehicleRenderCoords(policeCar, roadNet);
-      drawPoliceCruiser(ctx, toX(pc.x), toY(pc.y), spriteUnit, timeSec);
+      drawPoliceCruiser(ctx, toX(pc.x), toY(pc.y), baseUnit * getDepthScale(pc.y), timeSec);
     }
   }
 
@@ -327,29 +381,63 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
     drawPoliceCruiser(
       ctx,
       toX(parkedCopPoint[0]),
-      toY(parkedCopPoint[1] + 5.5),
-      spriteUnit,
+      toY(parkedCopPoint[1] + 5.2),
+      baseUnit * getDepthScale(parkedCopPoint[1]),
       timeSec,
     );
   }
 
-  // 7. Y-sorted character & object drawables (walkers, NPCs, trash piles, hero)
+  // 4. Unified Y-Sort Pass (2.5D Buildings + Trees + Lamps + Walkers + NPCs + Trash + Hero)
   interface DrawItem {
     y: number;
     draw: () => void;
   }
   const drawables: DrawItem[] = [];
 
+  for (const b of buildings) {
+    drawables.push({
+      y: toY(b.yAnchor),
+      draw: () => {
+        drawDioramaBuilding(ctx, b, {
+          width,
+          height,
+          dayPhase,
+          isOpen: locationOpenMap.get(b.locationId) ?? true,
+          heroPos: { x: hero.x, y: hero.y },
+          bizStars: locationBizStars.get(b.locationId) ?? 0,
+          hasTrend: locationTrendSet.has(b.locationId),
+          timeSec,
+        });
+      },
+    });
+  }
+
+  for (const prop of DIORAMA_PROPS[mapId] ?? []) {
+    drawables.push({
+      y: toY(prop.y),
+      draw: () => {
+        drawDioramaProp(ctx, prop, {
+          width,
+          height,
+          dayPhase,
+          heroPos: { x: hero.x, y: hero.y },
+          timeSec,
+        });
+      },
+    });
+  }
+
   if (roadNet) {
     for (const w of walkers) {
       const wc = getWalkerRenderCoords(w, roadNet);
       const wx = toX(wc.x);
       const wy = toY(wc.y);
+      const dScale = getDepthScale(wc.y);
       drawables.push({
         y: wy,
         draw: () => {
           drawPixelPerson(ctx, wx, wy, {
-            scalePx: spriteUnit * 0.56,
+            scalePx: baseUnit * 0.56 * dScale,
             shirt: w.color,
             coat: w.color,
             trim: '#f8fafc',
@@ -392,12 +480,13 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
   for (const wn of worldNpcs) {
     const nx = toX(wn.x);
     const ny = toY(wn.y);
+    const dScale = getDepthScale(wn.y);
     const isNear = nearby?.kind === 'npc' && nearby.worldNpc.npc.id === wn.npc.id;
     drawables.push({
       y: ny,
       draw: () => {
         drawPixelPerson(ctx, nx, ny, {
-          scalePx: spriteUnit * 0.85,
+          scalePx: baseUnit * 0.88 * dScale,
           shirt: wn.shirtColor,
           coat: wn.shirtColor,
           trim: wn.accentColor,
@@ -411,25 +500,26 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
         const shortName = wn.npc.name.split('（')[0];
         ctx.font = 'bold 10px "Fusion Pixel 12px", sans-serif';
         const tw = ctx.measureText(shortName).width + 10;
-        ctx.fillStyle = isNear ? 'rgba(69, 26, 3, 0.94)' : 'rgba(11, 15, 26, 0.86)';
-        ctx.fillRect(nx - tw / 2, ny - spriteUnit * 16.5, tw, 13);
+        const nameY = ny - baseUnit * 16.5 * dScale;
+        ctx.fillStyle = isNear ? 'rgba(69, 26, 3, 0.94)' : 'rgba(11, 15, 26, 0.88)';
+        ctx.fillRect(nx - tw / 2, nameY, tw, 13);
         ctx.strokeStyle = isNear ? '#fbbf24' : wn.accentColor;
         ctx.lineWidth = 1.2;
-        ctx.strokeRect(nx - tw / 2, ny - spriteUnit * 16.5, tw, 13);
+        ctx.strokeRect(nx - tw / 2, nameY, tw, 13);
         ctx.fillStyle = isNear ? '#fef08a' : '#f1f5f9';
         ctx.textAlign = 'center';
-        ctx.fillText(shortName, nx, ny - spriteUnit * 16.5 + 10);
+        ctx.fillText(shortName, nx, nameY + 10);
       },
     });
   }
 
-  // Hero Sprite
+  // Hero Sprite with vertical perspective scaling
   const hx = toX(hero.x);
   const hy = toY(hero.y);
+  const heroDepth = getDepthScale(hero.y);
   drawables.push({
     y: hy,
     draw: () => {
-      // Sprint dust puffs behind feet
       if (hero.isMoving) {
         const puffCount = hero.sprinting ? 3 : 1;
         for (let i = 0; i < puffCount; i++) {
@@ -442,7 +532,7 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
       }
 
       if (hero.wealthTier === 3) {
-        const auraR = 14 + Math.sin(timeSec * 4) * 2;
+        const auraR = 14 * heroDepth + Math.sin(timeSec * 4) * 2;
         ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
@@ -460,7 +550,7 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
               : '#334155';
 
       drawPixelPerson(ctx, hx, hy, {
-        scalePx: spriteUnit * 1.04,
+        scalePx: baseUnit * 1.06 * heroDepth,
         shirt: hero.wealthTier >= 2 ? '#f8fafc' : '#1e2538',
         coat: coatColor,
         trim: hero.wealthTier === 3 ? '#fbbf24' : hero.wealthTier === 2 ? '#ef4444' : hero.accentColor,
@@ -478,52 +568,165 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
     item.draw();
   }
 
-  // 8. Rain streaks layer in screen space
+  // 5. Day/Night Grading Pass + Additive HD-2D Bloom Lighting Cones
+  if (dayPhase === 'night') {
+    ctx.fillStyle = 'rgba(8, 12, 34, 0.42)';
+    ctx.fillRect(0, 0, width, height);
+  } else if (dayPhase === 'dusk') {
+    const duskGrad = ctx.createLinearGradient(0, 0, 0, height);
+    duskGrad.addColorStop(0, 'rgba(139, 92, 246, 0.16)');
+    duskGrad.addColorStop(1, 'rgba(249, 115, 22, 0.18)');
+    ctx.fillStyle = duskGrad;
+    ctx.fillRect(0, 0, width, height);
+  } else if (dayPhase === 'dawn') {
+    const dawnGrad = ctx.createLinearGradient(0, 0, width, height);
+    dawnGrad.addColorStop(0, 'rgba(56, 189, 248, 0.11)');
+    dawnGrad.addColorStop(1, 'rgba(253, 186, 116, 0.09)');
+    ctx.fillStyle = dawnGrad;
+    ctx.fillRect(0, 0, width, height);
+  } else {
+    ctx.fillStyle = 'rgba(254, 249, 195, 0.04)';
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  // Additive Bloom Light Pools (streetlamps, open neon storefronts & trend rings)
+  const bloomIntensity = dayPhase === 'night' ? 1.0 : dayPhase === 'dusk' ? 0.68 : 0.25;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const lampPulse = 0.85 + Math.sin(timeSec * 2.4) * 0.15;
+  for (const lamp of streetLamps) {
+    const lx = toX(lamp.x);
+    const ly = toY(lamp.y);
+    const rad = 52 * lampPulse;
+    const grad = ctx.createRadialGradient(lx, ly - 10, 2, lx, ly - 10, rad);
+    grad.addColorStop(0, `rgba(255, 210, 110, ${(0.34 * bloomIntensity).toFixed(3)})`);
+    grad.addColorStop(0.5, `rgba(251, 146, 60, ${(0.12 * bloomIntensity).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(lx, ly - 10, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  for (const b of buildings) {
+    if (locationOpenMap.get(b.locationId) === false) continue;
+    const bx = toX((b.x1 + b.x2) * 0.5);
+    const by = toY(b.y2 - 2);
+    const rad = Math.max(36, (toX(b.x2) - toX(b.x1)) * 0.55);
+    const grad = ctx.createRadialGradient(bx, by, 3, bx, by, rad);
+    const alphaMain = (0.24 * bloomIntensity).toFixed(2);
+    grad.addColorStop(0, `${b.neonColor}${Math.round(Number(alphaMain) * 255).toString(16).padStart(2, '0')}`);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(bx, by, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
+
+  // Drifting Dawn / Rain Mist wisps
+  if (rainy || dayPhase === 'dawn') {
+    ctx.save();
+    for (let i = 0; i < 6; i++) {
+      const mx = ((timeSec * (14 + i * 3) + i * 240) % (width + 240)) - 120;
+      const my = ((i * 127 + 60) % (height * 0.85)) + 30;
+      const mist = ctx.createRadialGradient(mx, my, 10, mx, my, 130);
+      mist.addColorStop(0, rainy ? 'rgba(186, 230, 253, 0.08)' : 'rgba(224, 242, 254, 0.06)');
+      mist.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = mist;
+      ctx.fillRect(mx - 130, my - 55, 260, 110);
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
+
+  // 6. Screen-space Rain Streaks & Tilt-Shift Miniature Depth-of-Field (景深虚化)
   if (rainy) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.28)';
-    ctx.lineWidth = 1.2;
-    const count = 56;
-    const shift = (timeSec * 420) % height;
+    ctx.strokeStyle = 'rgba(147, 217, 255, 0.34)';
+    ctx.lineWidth = 1.25;
+    const count = 64;
+    const shift = (timeSec * 440) % height;
     ctx.beginPath();
     for (let i = 0; i < count; i++) {
-      const rx = ((i * 97 + timeSec * 120) % (width + 80)) - 40;
+      const rx = ((i * 97 + timeSec * 130) % (width + 80)) - 40;
       const ry = ((i * 73 + shift) % (height + 60)) - 30;
       ctx.moveTo(rx, ry);
-      ctx.lineTo(rx - 9, ry + 24);
+      ctx.lineTo(rx - 9, ry + 26);
     }
     ctx.stroke();
     ctx.restore();
   }
+
+  // Tilt-Shift Soft Blur Bands (top & bottom ~12% miniature optic blur + edge vignette)
+  applyTiltShiftDoF(ctx, width, height);
 }
 
-function drawPoliceCruiser(
+function applyTiltShiftDoF(
   ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  unit: number,
-  timeSec: number,
-) {
-  const bw = 7.4 * unit;
-  const bh = 3.8 * unit;
+  width: number,
+  height: number,
+): void {
+  const bw = Math.max(64, Math.floor(width * 0.25));
+  const bh = Math.max(36, Math.floor(height * 0.25));
+  if (!blurBufferCanvas) {
+    blurBufferCanvas = document.createElement('canvas');
+  }
+  if (blurBufferCanvas.width !== bw || blurBufferCanvas.height !== bh) {
+    blurBufferCanvas.width = bw;
+    blurBufferCanvas.height = bh;
+  }
+  const bCtx = blurBufferCanvas.getContext('2d');
+  if (!bCtx) return;
+
+  // Downsample top & bottom strips -> upsampling softly with bilinear smoothing yields cheap miniature tilt-shift blur
+  bCtx.clearRect(0, 0, bw, bh);
+  bCtx.drawImage(ctx.canvas, 0, 0, ctx.canvas.width, ctx.canvas.height, 0, 0, bw, bh);
+
+  const bandTop = Math.round(height * 0.14);
+  const bandBotStart = Math.round(height * 0.85);
+
   ctx.save();
-  ctx.translate(x, y);
-  ctx.fillStyle = 'rgba(0,0,0,0.6)';
-  ctx.fillRect(-bw * 0.5 + 1, -bh * 0.5 + 1.5, bw, bh);
-  ctx.fillStyle = '#e2e8f0';
-  ctx.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(-bw * 0.12, -bh * 0.5, bw * 0.35, bh);
+  ctx.imageSmoothingEnabled = true;
 
-  const flashRed = Math.floor(timeSec * 6) % 2 === 0;
-  ctx.fillStyle = flashRed ? '#ef4444' : '#38bdf8';
-  ctx.fillRect(-bw * 0.14, -bh * 0.65, bw * 0.18, bh * 0.35);
-  ctx.fillStyle = flashRed ? '#38bdf8' : '#ef4444';
-  ctx.fillRect(bw * 0.04, -bh * 0.65, bw * 0.18, bh * 0.35);
+  ctx.globalAlpha = 0.42;
+  ctx.drawImage(
+    blurBufferCanvas,
+    0,
+    0,
+    bw,
+    Math.max(1, Math.round(bh * 0.14)),
+    0,
+    0,
+    width,
+    bandTop,
+  );
+  ctx.drawImage(
+    blurBufferCanvas,
+    0,
+    Math.max(0, Math.round(bh * 0.85)),
+    bw,
+    Math.max(1, bh - Math.round(bh * 0.85)),
+    0,
+    bandBotStart,
+    width,
+    height - bandBotStart,
+  );
+
+  // Delicate warm/cool edge miniature vignette
+  const topGrad = ctx.createLinearGradient(0, 0, 0, bandTop * 1.25);
+  topGrad.addColorStop(0, 'rgba(6, 9, 18, 0.36)');
+  topGrad.addColorStop(1, 'rgba(6, 9, 18, 0)');
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = topGrad;
+  ctx.fillRect(0, 0, width, bandTop * 1.25);
+
+  const botGrad = ctx.createLinearGradient(0, bandBotStart * 0.96, 0, height);
+  botGrad.addColorStop(0, 'rgba(6, 9, 18, 0)');
+  botGrad.addColorStop(1, 'rgba(6, 9, 18, 0.42)');
+  ctx.fillStyle = botGrad;
+  ctx.fillRect(0, bandBotStart * 0.96, width, height - bandBotStart * 0.96);
+
   ctx.restore();
-}
-
-function clampMin(v: number, min: number): number {
-  return v < min ? min : v;
 }

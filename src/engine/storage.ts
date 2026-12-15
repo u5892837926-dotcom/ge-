@@ -48,6 +48,7 @@ export function migrateSaveState(raw: GameState, config?: GameConfigBundle): Gam
   const migrated: GameState = {
     ...raw,
     difficulty: raw.difficulty ?? 'normal',
+    clockMinutes: raw.clockMinutes ?? 510,
     activeMapId: activeMap,
     currentLocationId: activeLoc,
     mapLocations: raw.mapLocations ?? {
