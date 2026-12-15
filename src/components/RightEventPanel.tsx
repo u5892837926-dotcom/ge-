@@ -16,6 +16,7 @@ interface RightEventPanelProps {
   onSelectChoice: (choiceId: string) => void;
   onNextQuarter: (autoAdvanceNext: boolean) => void;
   onReopenSettlement?: () => void;
+  onClose?: () => void;
 }
 
 export const RightEventPanel: React.FC<RightEventPanelProps> = ({
@@ -25,6 +26,7 @@ export const RightEventPanel: React.FC<RightEventPanelProps> = ({
   onSelectChoice,
   onNextQuarter,
   onReopenSettlement,
+  onClose,
 }) => {
   const currentEvent = state.currentEventId
     ? config.events.find((e) => e.id === state.currentEventId)
@@ -58,10 +60,22 @@ export const RightEventPanel: React.FC<RightEventPanelProps> = ({
     typedCount >= fullText.length ? fullText : fullText.slice(0, typedCount);
 
   return (
-    <aside className="pixel-panel">
+    <aside className="pixel-panel event-right-drawer">
       <div className="panel-heading">
-        <span>都市事件与账本</span>
-        <span>{state.phase === 'event' ? (rareEvent ? '★ 焦点事件' : '待抉择') : '动态'}</span>
+        <span>都市事件与见闻账本</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span>{state.phase === 'event' ? (rareEvent ? '★ 焦点事件' : '待抉择') : '动态'}</span>
+          {onClose && state.phase !== 'event' && (
+            <button
+              type="button"
+              className="pixel-btn"
+              style={{ padding: '2px 7px', fontSize: 10 }}
+              onClick={onClose}
+            >
+              ✕ 收起
+            </button>
+          )}
+        </div>
       </div>
 
       {state.phase === 'event' && currentEvent && resolvedNpc && (
@@ -204,17 +218,11 @@ export const RightEventPanel: React.FC<RightEventPanelProps> = ({
         </div>
       )}
 
-      {state.phase !== 'event' && state.phase !== 'summary' && (
-        <div className="pixel-card" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-          请先点击城市地图前往各地点办理经营、兼职、减压或进修，也可点「⚡ 自动推进」直接抽取事件卡。
-        </div>
-      )}
-
       <div className="panel-heading" style={{ marginTop: 4 }}>
         <span>流水与见闻日志</span>
         <span>{state.logs.length} 条</span>
       </div>
-      <div className="log-list">
+      <div className="log-list" style={{ flex: 1, maxHeight: 'none' }}>
         {state.logs.map((entry) => (
           <div key={entry.id} className={`log-item ${entry.kind}`}>
             <span style={{ color: 'var(--text-muted)', marginRight: 6 }}>[{entry.ageLabel}]</span>

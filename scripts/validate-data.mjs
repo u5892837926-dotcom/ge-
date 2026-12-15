@@ -19,6 +19,8 @@ const requiredFiles = [
   'stress.json',
   'items.json',
   'careers.json',
+  'roads_business.json',
+  'roads_living.json',
 ];
 
 const bundle = {};
@@ -33,7 +35,7 @@ for (const file of requiredFiles) {
   try {
     const key = file.replace('.json', '');
     bundle[key] = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
-    if (key !== 'stress' && !Array.isArray(bundle[key])) {
+    if (key !== 'stress' && !key.startsWith('roads_') && !Array.isArray(bundle[key])) {
       errors.push(`[${file}] 顶层必须是 JSON 数组`);
     }
   } catch (err) {

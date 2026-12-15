@@ -14,6 +14,8 @@ const DATA_FILES = [
   'stress',
   'items',
   'careers',
+  'roads_business',
+  'roads_living',
 ] as const;
 
 async function fetchJson<T>(name: string): Promise<T> {
@@ -40,6 +42,8 @@ export async function loadGameConfig(): Promise<GameConfigBundle> {
     stress,
     items,
     careers,
+    roadsBusiness,
+    roadsLiving,
   ] = await Promise.all(DATA_FILES.map((name) => fetchJson<unknown>(name)));
 
   return {
@@ -56,6 +60,10 @@ export async function loadGameConfig(): Promise<GameConfigBundle> {
     stress: stress as GameConfigBundle['stress'],
     items: items as GameConfigBundle['items'],
     careers: careers as GameConfigBundle['careers'],
+    roads: {
+      business: roadsBusiness as NonNullable<GameConfigBundle['roads']>['business'],
+      living: roadsLiving as NonNullable<GameConfigBundle['roads']>['living'],
+    },
   };
 }
 

@@ -479,6 +479,17 @@ export interface EndingDef {
   condition: EndingCondition;
 }
 
+export interface RoadNetworkDef {
+  mapId: MapId;
+  laneOffset: number;
+  carNodes: Record<string, [number, number]>;
+  carEdges: Array<[string, string]>;
+  walkNodes: Record<string, [number, number]>;
+  walkEdges: Array<[string, string]>;
+  locationNodeMap: Record<string, string>;
+  buildingPolygons: Array<Array<[number, number]>>;
+}
+
 export interface GameConfigBundle {
   origins: OriginDef[];
   talents: TalentDef[];
@@ -493,6 +504,7 @@ export interface GameConfigBundle {
   stress: StressConfig;
   items: ItemDef[];
   careers: CareerDef[];
+  roads?: Record<MapId, RoadNetworkDef>;
 }
 
 export interface BusinessInstance {

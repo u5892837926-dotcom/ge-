@@ -11,7 +11,20 @@ import type {
 import { pixelAudio } from '../engine/audio';
 import { getCareerState } from '../engine/careerEngine';
 import { formatMoney, getAgeAndQuarter } from '../engine/formatters';
-import { getMoveDurationMs, type AnimationSpeed } from '../engine/settings';
+import {
+  buildAdjacency,
+  createAmbientTraffic,
+  distPct,
+  findHeroWalkPath,
+  getVehicleRenderCoords,
+  getWalkerRenderCoords,
+  samplePolylineAtDist,
+  stepAmbientTraffic,
+  type AmbientVehicleState,
+  type AmbientWalkerState,
+  type Point2D,
+} from '../engine/roadGraph';
+import { type AnimationSpeed } from '../engine/settings';
 import { getEffectiveEnergyMax } from '../engine/stressEngine';
 import {
   getLocationActionBadges,
@@ -31,6 +44,7 @@ interface CityMapProps {
   state: GameState;
   config: GameConfigBundle;
   animationSpeed: AnimationSpeed;
+  isMapActive: boolean;
   onSwitchMap: (mapId: MapId) => void;
   onMoveToLocation: (locationId: string, mapId: MapId) => void;
   onStartRoute: (routeId: string) => void;
@@ -61,6 +75,9 @@ interface CityMapProps {
   onSellCategories: (mode: 'fence' | 'waste') => void;
   onBuyItem: (itemId: string) => void;
   onCollectTrash: (nodeId: string) => void;
+  onOpenProfile: (tab?: 'overview' | 'skills' | 'businesses' | 'bag' | 'career') => void;
+  onToggleLogsDrawer?: () => void;
+  focusLocationRequest?: { locationId: string; mapId: MapId; seq: number } | null;
 }
 
 const SEASON_THEMES: Record<number, { name: string; className: string }> = {
@@ -70,51 +87,45 @@ const SEASON_THEMES: Record<number, { name: string; className: string }> = {
   4: { name: '冬夜·冷冽深巷', className: 'season-q4' },
 };
 
-const AMBIENT_WALKERS_BY_MAP: Record<
-  MapId,
-  Array<{ id: string; cls: string; color: string }>
-> = {
+const NEON_SIGNS_BY_MAP: Record<MapId, Array<{ id: string; left: string; top: string; color: string }>> = {
   business: [
-    { id: 'bw1', cls: 'walker-a', color: '#2ae8dc' },
-    { id: 'bw2', cls: 'walker-b', color: '#ffb703' },
-    { id: 'bw3', cls: 'walker-c', color: '#ff3e8a' },
-    { id: 'bw4', cls: 'walker-d', color: '#4ade80' },
+    { id: 'bn1', left: '43%', top: '53%', color: '#ff3e8a' },
+    { id: 'bn2', left: '57%', top: '52%', color: '#2ae8dc' },
+    { id: 'bn3', left: '51%', top: '31%', color: '#ffb703' },
+    { id: 'bn4', left: '58%', top: '88%', color: '#ff3e8a' },
+    { id: 'bn5', left: '16%', top: '87%', color: '#4ade80' },
   ],
   living: [
-    { id: 'lw1', cls: 'walker-b', color: '#38bdf8' },
-    { id: 'lw2', cls: 'walker-a', color: '#fb923c' },
-    { id: 'lw3', cls: 'walker-c', color: '#a855f7' },
-    { id: 'lw4', cls: 'walker-d', color: '#facc15' },
+    { id: 'ln1', left: '84%', top: '53%', color: '#a855f7' },
+    { id: 'ln2', left: '92%', top: '56%', color: '#ff3e8a' },
+    { id: 'ln3', left: '62%', top: '82%', color: '#2ae8dc' },
+    { id: 'ln4', left: '72%', top: '80%', color: '#ffb703' },
+    { id: 'ln5', left: '48%', top: '57%', color: '#38bdf8' },
   ],
 };
 
-const TRAFFIC_STREAKS = [
-  { id: 't1', cls: 'car-h1' },
-  { id: 't2', cls: 'car-h2' },
-  { id: 't3', cls: 'car-v1' },
-  { id: 't4', cls: 'car-v2' },
-];
-
-const NEON_SIGNS = [
-  { id: 'n1', left: '16%', top: '34%', color: '#ff3e8a' },
-  { id: 'n2', left: '42%', top: '26%', color: '#2ae8dc' },
-  { id: 'n3', left: '68%', top: '30%', color: '#ffb703' },
-  { id: 'n4', left: '28%', top: '66%', color: '#4ade80' },
-  { id: 'n5', left: '78%', top: '62%', color: '#ff3e8a' },
-];
-
-const STREET_LAMPS = [
-  { id: 'l1', left: '22%', top: '48%' },
-  { id: 'l2', left: '49%', top: '48%' },
-  { id: 'l3', left: '74%', top: '48%' },
-  { id: 'l4', left: '35%', top: '76%' },
-  { id: 'l5', left: '63%', top: '76%' },
-];
+const STREET_LAMPS_BY_MAP: Record<MapId, Array<{ id: string; left: string; top: string }>> = {
+  business: [
+    { id: 'bl1', left: '34%', top: '42.5%' },
+    { id: 'bl2', left: '68%', top: '42.5%' },
+    { id: 'bl3', left: '34%', top: '73.5%' },
+    { id: 'bl4', left: '68%', top: '73.5%' },
+    { id: 'bl5', left: '51%', top: '39.5%' },
+  ],
+  living: [
+    { id: 'll1', left: '34%', top: '22%' },
+    { id: 'll2', left: '19.5%', top: '69%' },
+    { id: 'll3', left: '41%', top: '83%' },
+    { id: 'll4', left: '70%', top: '64.5%' },
+    { id: 'll5', left: '74.5%', top: '49%' },
+  ],
+};
 
 export const CityMap: React.FC<CityMapProps> = ({
   state,
   config,
   animationSpeed,
+  isMapActive,
   onSwitchMap,
   onMoveToLocation,
   onStartRoute,
@@ -142,14 +153,17 @@ export const CityMap: React.FC<CityMapProps> = ({
   onSellCategories,
   onBuyItem,
   onCollectTrash,
+  onOpenProfile,
+  onToggleLogsDrawer,
+  focusLocationRequest,
 }) => {
-  const moveDurationMs = getMoveDurationMs(animationSpeed);
   const effectiveEnergyMax = getEffectiveEnergyMax(state, config);
   const origin = config.origins.find((o) => o.id === state.originId);
   const cs = getCareerState(state);
   const wealthStage = getWealthStage(state);
 
   const activeMapId: MapId = state.activeMapId ?? origin?.startMapId ?? 'business';
+  const roadNet = config.roads?.[activeMapId];
   const mapLocations = config.locations.filter((l) => l.mapId === activeMapId);
   const rememberedLocId =
     state.mapLocations?.[activeMapId] ??
@@ -160,9 +174,9 @@ export const CityMap: React.FC<CityMapProps> = ({
     mapLocations.find((l) => l.id === rememberedLocId) ?? mapLocations[0];
 
   const [isMoving, setIsMoving] = useState(false);
+  const [heroFacingLeft, setHeroFacingLeft] = useState(false);
   const [openLocId, setOpenLocId] = useState<string | null>(null);
   const [hoveredLocId, setHoveredLocId] = useState<string | null>(null);
-  const [showAssetsOverview, setShowAssetsOverview] = useState(false);
   const [mapImgFailed, setMapImgFailed] = useState(false);
   const [slideDir, setSlideDir] = useState<'from-left' | 'from-right' | ''>('');
   const [zoom, setZoom] = useState<number>(1);
@@ -176,16 +190,183 @@ export const CityMap: React.FC<CityMapProps> = ({
     moved: boolean;
   }>({ active: false, startX: 0, startY: 0, origX: 0, origY: 0, moved: false });
 
-  const moveTimerRef = useRef<number | null>(null);
-  useEffect(() => {
-    setMapImgFailed(false);
-  }, [activeMapId]);
+  // DOM refs for 60fps requestAnimationFrame updates with zero React re-renders per frame
+  const trafficRef = useRef<{
+    mapId: MapId;
+    vehicles: AmbientVehicleState[];
+    walkers: AmbientWalkerState[];
+    police: AmbientVehicleState | null;
+  }>({
+    mapId: activeMapId,
+    vehicles: [],
+    walkers: [],
+    police: null,
+  });
+
+  const vehicleElsRef = useRef<Record<string, HTMLDivElement | null>>({});
+  const walkerElsRef = useRef<Record<string, HTMLDivElement | null>>({});
+  const policeElRef = useRef<HTMLDivElement | null>(null);
+  const heroElRef = useRef<HTMLDivElement | null>(null);
+
+  const heroWalkRef = useRef<{
+    active: boolean;
+    points: Point2D[];
+    totalDist: number;
+    elapsedMs: number;
+    durationMs: number;
+    targetLoc: LocationDef | null;
+  }>({
+    active: false,
+    points: [],
+    totalDist: 0,
+    elapsedMs: 0,
+    durationMs: 0,
+    targetLoc: null,
+  });
+
+  // Track ambient pool identity cleanly so JSX slots match array size
+  const [ambientPoolVersion, setAmbientPoolVersion] = useState(0);
 
   useEffect(() => {
-    return () => {
-      if (moveTimerRef.current) window.clearTimeout(moveTimerRef.current);
+    setMapImgFailed(false);
+    if (!roadNet) {
+      trafficRef.current = { mapId: activeMapId, vehicles: [], walkers: [], police: null };
+      setAmbientPoolVersion((v) => v + 1);
+      return;
+    }
+    const { vehicles, walkers } = createAmbientTraffic(roadNet, 8, 10);
+    const firstEdge = roadNet.carEdges[0];
+    const police: AmbientVehicleState | null =
+      firstEdge && roadNet.carNodes[firstEdge[0]] && roadNet.carNodes[firstEdge[1]]
+        ? {
+            id: 'police_patrol',
+            fromId: firstEdge[0],
+            toId: firstEdge[1],
+            progress: 0,
+            segLen: Math.max(1, distPct(roadNet.carNodes[firstEdge[0]], roadNet.carNodes[firstEdge[1]])),
+            speed: 10.5,
+            kind: 'police',
+            color: '#1d4ed8',
+          }
+        : null;
+    trafficRef.current = { mapId: activeMapId, vehicles, walkers, police };
+    heroWalkRef.current.active = false;
+    setIsMoving(false);
+    setAmbientPoolVersion((v) => v + 1);
+  }, [activeMapId, roadNet]);
+
+  // Handle jump-to-location requests coming from Character Profile Business tab
+  useEffect(() => {
+    if (!focusLocationRequest) return;
+    const loc = config.locations.find((l) => l.id === focusLocationRequest.locationId);
+    if (loc) {
+      setOpenLocId(loc.id);
+    }
+  }, [focusLocationRequest, config.locations]);
+
+  // Keep hero anchor positioned when idle on currentLocation change
+  useEffect(() => {
+    if (!heroWalkRef.current.active && heroElRef.current && currentLocation) {
+      heroElRef.current.style.left = `${currentLocation.x}%`;
+      heroElRef.current.style.top = `${currentLocation.y}%`;
+    }
+  }, [currentLocation, activeMapId]);
+
+  const speedScale =
+    animationSpeed === 'fast' ? 1.85 : animationSpeed === 'slow' ? 0.65 : 1.0;
+
+  // Unified requestAnimationFrame loop driving cars, patrolling police, walkers & hero road pathing
+  useEffect(() => {
+    if (!isMapActive || !roadNet) return;
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    const carAdj = buildAdjacency(roadNet.carEdges);
+
+    const frame = (now: number) => {
+      if (document.hidden) {
+        lastTime = now;
+        rafId = requestAnimationFrame(frame);
+        return;
+      }
+      const dtSec = Math.min(0.08, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      const tr = trafficRef.current;
+      if (tr.mapId === activeMapId) {
+        stepAmbientTraffic(roadNet, tr.vehicles, tr.walkers, dtSec, speedScale);
+
+        for (const v of tr.vehicles) {
+          const el = vehicleElsRef.current[v.id];
+          if (!el) continue;
+          const { x, y, angleDeg } = getVehicleRenderCoords(v, roadNet);
+          el.style.left = `${x}%`;
+          el.style.top = `${y}%`;
+          el.style.transform = `translate(-50%, -50%) rotate(${angleDeg.toFixed(1)}deg)`;
+        }
+
+        // Patrol cruiser moves along road edges cleanly (never over buildings!)
+        if (tr.police && policeElRef.current && state.stats.heat >= 40) {
+          tr.police.progress += tr.police.speed * speedScale * dtSec;
+          if (tr.police.progress >= tr.police.segLen) {
+            const overshoot = tr.police.progress - tr.police.segLen;
+            const opts = carAdj.get(tr.police.toId) ?? [];
+            const fwd = opts.filter((n) => n !== tr.police!.fromId);
+            const pool = fwd.length > 0 ? fwd : opts;
+            const nextId = pool[Math.floor(Math.random() * pool.length)] ?? tr.police.fromId;
+            tr.police.fromId = tr.police.toId;
+            tr.police.toId = nextId;
+            const a = roadNet.carNodes[tr.police.fromId];
+            const b = roadNet.carNodes[tr.police.toId];
+            tr.police.segLen = a && b ? Math.max(1, distPct(a, b)) : 12;
+            tr.police.progress = Math.min(tr.police.segLen * 0.85, overshoot);
+          }
+          const pc = getVehicleRenderCoords(tr.police, roadNet);
+          policeElRef.current.style.left = `${pc.x}%`;
+          policeElRef.current.style.top = `${pc.y}%`;
+          policeElRef.current.style.transform = `translate(-50%, -50%) scaleX(${
+            Math.cos((pc.angleDeg * Math.PI) / 180) < -0.1 ? -1 : 1
+          })`;
+        }
+
+        for (const w of tr.walkers) {
+          const el = walkerElsRef.current[w.id];
+          if (!el) continue;
+          const { x, y, facingLeft } = getWalkerRenderCoords(w, roadNet);
+          el.style.left = `${x}%`;
+          el.style.top = `${y}%`;
+          el.style.transform = `translate(-50%, -90%) scaleX(${facingLeft ? -1 : 1})`;
+          el.dataset.paused = w.pauseTimer > 0 ? '1' : '0';
+        }
+      }
+
+      // Advance Hero along road-network polyline proportionally to distance
+      const hw = heroWalkRef.current;
+      if (hw.active && heroElRef.current) {
+        hw.elapsedMs += dtSec * 1000;
+        const t = Math.min(1, hw.elapsedMs / Math.max(1, hw.durationMs));
+        const pos = samplePolylineAtDist(hw.points, hw.totalDist * t);
+        heroElRef.current.style.left = `${pos.x}%`;
+        heroElRef.current.style.top = `${pos.y}%`;
+        setHeroFacingLeft((prev) => (prev === pos.facingLeft ? prev : pos.facingLeft));
+
+        if (t >= 1) {
+          const arrivedLoc = hw.targetLoc;
+          hw.active = false;
+          setIsMoving(false);
+          if (arrivedLoc) {
+            pixelAudio.play('click');
+            setOpenLocId(arrivedLoc.id);
+          }
+        }
+      }
+
+      rafId = requestAnimationFrame(frame);
     };
-  }, []);
+
+    rafId = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(rafId);
+  }, [isMapActive, activeMapId, roadNet, speedScale, state.stats.heat]);
 
   const ageInfo = getAgeAndQuarter(state.turn, state.maxTurns);
   const season = SEASON_THEMES[ageInfo.quarter] ?? SEASON_THEMES[1];
@@ -232,7 +413,6 @@ export const CityMap: React.FC<CityMapProps> = ({
   const handleLocationClick = (loc: LocationDef) => {
     if (dragRef.current.moved || isMoving) return;
 
-    setShowAssetsOverview(false);
     if (loc.mapId !== activeMapId) {
       setSlideDir(loc.mapId === 'living' ? 'from-right' : 'from-left');
       setOpenLocId(null);
@@ -245,27 +425,34 @@ export const CityMap: React.FC<CityMapProps> = ({
 
     if (loc.id === currentLocation.id) {
       pixelAudio.play('click');
-      setOpenLocId(loc.id);
+      setOpenLocId((prev) => (prev === loc.id ? null : loc.id));
       return;
     }
 
+    // Hero pathfinds along sidewalk network!
     setOpenLocId(null);
+    const route = findHeroWalkPath(roadNet, currentLocation, loc);
+    const msPerUnit =
+      animationSpeed === 'fast' ? 8 : animationSpeed === 'slow' ? 34 : 20;
+    const durationMs = Math.max(240, Math.round(route.totalDist * msPerUnit));
+
+    heroWalkRef.current = {
+      active: true,
+      points: route.points,
+      totalDist: route.totalDist,
+      elapsedMs: 0,
+      durationMs,
+      targetLoc: loc,
+    };
     setIsMoving(true);
     pixelAudio.play('move');
     onMoveToLocation(loc.id, loc.mapId);
-    if (moveTimerRef.current) window.clearTimeout(moveTimerRef.current);
-    moveTimerRef.current = window.setTimeout(() => {
-      setIsMoving(false);
-      pixelAudio.play('click');
-      setOpenLocId(loc.id);
-    }, moveDurationMs + 30);
   };
 
   const handleMapArrowClick = (targetMap: MapId) => {
     if (isMoving || targetMap === activeMapId) return;
     setSlideDir(targetMap === 'living' ? 'from-right' : 'from-left');
     setOpenLocId(null);
-    setShowAssetsOverview(false);
     setZoom(1);
     setPan({ x: 0, y: 0 });
     pixelAudio.play('click');
@@ -323,8 +510,9 @@ export const CityMap: React.FC<CityMapProps> = ({
       : [];
 
   return (
-    <main className="pixel-panel city-map-shell">
-      <div className="phase-bar">
+    <main className="fullscreen-map-shell">
+      {/* 精简浮动顶部状态条 */}
+      <div className="map-top-pills">
         <div className="phase-steps">
           <span className={`phase-pill ${phaseIndex === 1 ? 'active' : ''}`}>1.经营</span>
           <span className={`phase-pill ${phaseIndex === 2 ? 'active' : ''}`}>
@@ -341,67 +529,27 @@ export const CityMap: React.FC<CityMapProps> = ({
           {rainy && (
             <span
               className="phase-pill rain-surge-pill"
-              title="暴雨夜打车/点外卖暴增，前往生活区配送站跑单极易爆单！"
+              title="暴雨夜打车/点外卖暴增，前往生活区外卖站点跑单极易爆单！"
             >
               ⚡ 雨夜外卖爆单{deliverySurge ? '（加成中!）' : ''}
             </span>
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <button
-            className="pixel-btn"
-            onClick={() => {
-              setOpenLocId(null);
-              setShowAssetsOverview((v) => !v);
-            }}
-          >
-            🏢 产业 ({state.businesses.length})
-          </button>
-          {state.phase === 'business' && (
-            <button className="pixel-btn primary" onClick={onProceedToAction}>
-              进入行动
-            </button>
-          )}
-          {state.phase === 'action' && (
-            <button className="pixel-btn primary" onClick={onFinishQuarterActions}>
-              结束行动→抽事件
-            </button>
-          )}
-          {(state.phase === 'business' || state.phase === 'action') && (
-            <button
-              className="pixel-btn auto"
-              onClick={() => {
-                setOpenLocId(null);
-                onAutoAdvance();
-              }}
-            >
-              ⚡ 自动推进
-            </button>
-          )}
-        </div>
-      </div>
-
-      {activeTrends.length > 0 && (
-        <div className="trend-banner" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <div>
+        {activeTrends.length > 0 && (
+          <div className="trend-chip">
             {activeTrends.map(({ def, rem }) => (
               <span key={def!.id}>
-                <strong>🔥 当季风口：{def!.name}</strong>（余 {rem} 季 · 收益 ×{def!.revenueMultiplier}）
+                🔥 风口：<strong>{def!.name}</strong>（余 {rem} 季 · ×{def!.revenueMultiplier}）
               </span>
             ))}
           </div>
-          <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-            {cs.activeCareer === 'cleaner'
-              ? '🧹 保洁员激活中：点击闪烁垃圾堆可直接清扫捡物'
-              : '点击地图左右路牌可切换「产业区 ⇄ 生活区」'}
-          </span>
-        </div>
-      )}
+        )}
+      </div>
 
-      {/* 双地图可切换像素城市视口 */}
-      <div className={`city-map-frame ${season.className} ${rainy ? 'weather-rainy' : ''}`}>
-        {/* 像素路牌样式切换按钮 */}
+      {/* 全屏双地图像素城市视口 */}
+      <div className={`city-map-frame fullscreen-frame ${season.className} ${rainy ? 'weather-rainy' : ''}`}>
+        {/* 像素路牌切换按钮 */}
         {activeMapId === 'living' && (
           <button
             type="button"
@@ -409,7 +557,6 @@ export const CityMap: React.FC<CityMapProps> = ({
             onClick={() => handleMapArrowClick('business')}
             title="沿高架切换至产业区地图"
           >
-            <span className="roadsign-post" />
             <span className="roadsign-dir">◀</span>
             <span className="roadsign-text">产业区</span>
           </button>
@@ -421,14 +568,13 @@ export const CityMap: React.FC<CityMapProps> = ({
             onClick={() => handleMapArrowClick('living')}
             title="沿天桥切换至生活区地图"
           >
-            <span className="roadsign-post" />
             <span className="roadsign-dir">▶</span>
             <span className="roadsign-text">生活区</span>
           </button>
         )}
 
         <div
-          className="city-map-viewport"
+          className="city-map-viewport fullscreen-viewport"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
@@ -455,11 +601,11 @@ export const CityMap: React.FC<CityMapProps> = ({
               </svg>
             )}
 
-            {/* 季节色调与环境动画层（路灯呼吸、霓虹闪烁、车流光点、游走路人、雨夜特效） */}
             <div className="city-season-tint" />
 
-            <div className="city-ambient-layer" aria-hidden="true">
-              {STREET_LAMPS.map((lamp) => (
+            {/* 环境动画层：全部基于 roads_*.json 路网 & rAF 驱动，不穿建筑 */}
+            <div className="city-ambient-layer" data-pool={ambientPoolVersion} aria-hidden="true">
+              {STREET_LAMPS_BY_MAP[activeMapId].map((lamp) => (
                 <span
                   key={lamp.id}
                   className="streetlamp-halo"
@@ -467,7 +613,7 @@ export const CityMap: React.FC<CityMapProps> = ({
                 />
               ))}
 
-              {NEON_SIGNS.map((sign, i) => (
+              {NEON_SIGNS_BY_MAP[activeMapId].map((sign, i) => (
                 <span
                   key={sign.id}
                   className={`neon-sign-blip flicker-${i % 3}`}
@@ -480,13 +626,35 @@ export const CityMap: React.FC<CityMapProps> = ({
                 />
               ))}
 
-              {TRAFFIC_STREAKS.map((car) => (
-                <span key={car.id} className={`traffic-car ${car.cls}`} />
+              {/* 沿道路中线靠右行驶的车辆 */}
+              {trafficRef.current.vehicles.map((v) => (
+                <div
+                  key={`${activeMapId}_${v.id}`}
+                  ref={(el) => {
+                    vehicleElsRef.current[v.id] = el;
+                  }}
+                  className={`road-vehicle ${v.kind}`}
+                  style={{ left: '50%', top: '50%' }}
+                >
+                  <span className="vehicle-body" style={{ background: v.color }} />
+                  <span className="vehicle-headlight" />
+                  <span className="vehicle-taillight" />
+                </div>
               ))}
 
-              {AMBIENT_WALKERS_BY_MAP[activeMapId].map((w) => (
-                <div key={w.id} className={`ambient-walker ${w.cls}`}>
+              {/* 沿人行道行走的小人（支持路边停留） */}
+              {trafficRef.current.walkers.map((w) => (
+                <div
+                  key={`${activeMapId}_${w.id}`}
+                  ref={(el) => {
+                    walkerElsRef.current[w.id] = el;
+                  }}
+                  className="road-walker"
+                  data-paused="0"
+                  style={{ left: '50%', top: '50%' }}
+                >
                   <AmbientWalkerSprite color={w.color} />
+                  <span className="walker-pause-dot">📱</span>
                 </div>
               ))}
 
@@ -498,8 +666,14 @@ export const CityMap: React.FC<CityMapProps> = ({
               )}
             </div>
 
-            {activeMapId === 'business' && state.stats.heat >= 40 && (
-              <div className="patrol-car-track" title="风声渐紧：警车正在城区巡逻">
+            {/* 沿路巡逻的警车 */}
+            {state.stats.heat >= 40 && trafficRef.current.police && (
+              <div
+                ref={policeElRef}
+                className="road-police-patrol"
+                style={{ left: '50%', top: '50%' }}
+                title="风声渐紧：警车正在城区街道巡逻"
+              >
                 <PoliceCarSprite alertLabel="城区警车巡逻中" />
               </div>
             )}
@@ -528,7 +702,7 @@ export const CityMap: React.FC<CityMapProps> = ({
                 (b) => routePrimaryLocation.get(b.routeId) === loc.id,
               );
               const localNetSum = localBusinesses.reduce((s, b) => s + b.lastQuarterNet, 0);
-              const isDeliveryRainSurge = rainy && loc.id === 'delivery_station';
+              const isDeliveryRainSurge = rainy && loc.id === 'delivery_hub';
               const isPoliceAlert =
                 (loc.id === 'police_station' && state.stats.heat >= 40) ||
                 (loc.id === 'dock_suburb' && state.stats.heat >= 55);
@@ -634,13 +808,14 @@ export const CityMap: React.FC<CityMapProps> = ({
               );
             })}
 
-            {/* 主角像素小人（随资产阶段换装 + 双帧行走动画） */}
+            {/* 主角像素小人（按道路寻路行走，不穿建筑） */}
             <div
-              className="map-hero-anchor"
+              ref={heroElRef}
+              className="map-hero-road-anchor"
               style={{
                 left: `${currentLocation.x}%`,
                 top: `${currentLocation.y}%`,
-                transitionDuration: `${moveDurationMs}ms`,
+                transform: `translate(-50%, -95%) scaleX(${heroFacingLeft ? -1 : 1})`,
               }}
             >
               <ProtagonistSprite
@@ -652,92 +827,48 @@ export const CityMap: React.FC<CityMapProps> = ({
           </div>
         </div>
 
+        {/* 右侧滑入：地点操作抽屉 */}
         {openedLocation && (
-          <LocationPanel
-            location={openedLocation}
-            state={state}
-            config={config}
-            hasTrendHere={getLocationTrends(openedLocation).length > 0}
-            trendNamesHere={getLocationTrends(openedLocation)}
-            onClose={() => setOpenLocId(null)}
-            onStartRoute={onStartRoute}
-            onUpgradeRoute={onUpgradeRoute}
-            onOpenBranch={onOpenBranch}
-            onAcquireCompetitor={onAcquireCompetitor}
-            onHireStaff={onHireStaff}
-            onDismissStaff={onDismissStaff}
-            onLiquidate={onLiquidate}
-            onLaunder={onLaunder}
-            onRecruitScapegoat={onRecruitScapegoat}
-            onBuildUmbrella={onBuildUmbrella}
-            onRunAway={onRunAway}
-            onPerformAction={onPerformAction}
-            onPerformPartTime={onPerformPartTime}
-            onNpcInteract={onNpcInteract}
-            onUnlockCareer={onUnlockCareer}
-            onSwitchCareer={onSwitchCareer}
-            onThiefWork={onThiefWork}
-            onSecurityWork={onSecurityWork}
-            onDeliveryWork={onDeliveryWork}
-            onSellCategories={onSellCategories}
-            onBuyItem={onBuyItem}
-          />
-        )}
-
-        {showAssetsOverview && (
-          <div className="location-drawer" style={{ maxHeight: '72%' }}>
-            <div className="location-drawer-header">
-              <strong>🏢 名下产业总览 ({state.businesses.length})</strong>
-              <button className="pixel-btn" onClick={() => setShowAssetsOverview(false)}>
-                ✕ 关闭
-              </button>
-            </div>
-            <div className="location-drawer-body">
-              {state.businesses.length === 0 ? (
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  暂无名下产业，请点击地图上的「城中村」「夜市街」「CBD 写字楼」等地点立项开干！
-                </div>
-              ) : (
-                state.businesses.map((biz) => {
-                  const targetLocId = routePrimaryLocation.get(biz.routeId) ?? 'urban_village';
-                  const targetLoc = config.locations.find((l) => l.id === targetLocId);
-                  return (
-                    <div key={biz.instanceId} className="pixel-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <div>
-                        <span className={`tag ${biz.category}`} style={{ marginRight: 6 }}>
-                          {biz.category === 'legal' ? '合法' : biz.category === 'gray' ? '灰色' : '非法'}
-                        </span>
-                        <strong>{biz.name}</strong>
-                        <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--neon-amber)' }}>
-                          Lv.{biz.level} · {biz.branches} 店 · 估值 {formatMoney(biz.valuation)}
-                        </span>
-                        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                          所在区域：{targetLoc?.name} · 上季净利 {biz.lastQuarterNet >= 0 ? '+' : ''}{formatMoney(biz.lastQuarterNet)}
-                        </div>
-                      </div>
-                      <button
-                        className="pixel-btn primary"
-                        onClick={() => {
-                          if (targetLoc) handleLocationClick(targetLoc);
-                        }}
-                      >
-                        前往管理 →
-                      </button>
-                    </div>
-                  );
-                })
-              )}
-            </div>
+          <div className="map-right-drawer location-drawer">
+            <LocationPanel
+              location={openedLocation}
+              state={state}
+              config={config}
+              hasTrendHere={getLocationTrends(openedLocation).length > 0}
+              trendNamesHere={getLocationTrends(openedLocation)}
+              onClose={() => setOpenLocId(null)}
+              onStartRoute={onStartRoute}
+              onUpgradeRoute={onUpgradeRoute}
+              onOpenBranch={onOpenBranch}
+              onAcquireCompetitor={onAcquireCompetitor}
+              onHireStaff={onHireStaff}
+              onDismissStaff={onDismissStaff}
+              onLiquidate={onLiquidate}
+              onLaunder={onLaunder}
+              onRecruitScapegoat={onRecruitScapegoat}
+              onBuildUmbrella={onBuildUmbrella}
+              onRunAway={onRunAway}
+              onPerformAction={onPerformAction}
+              onPerformPartTime={onPerformPartTime}
+              onNpcInteract={onNpcInteract}
+              onUnlockCareer={onUnlockCareer}
+              onSwitchCareer={onSwitchCareer}
+              onThiefWork={onThiefWork}
+              onSecurityWork={onSecurityWork}
+              onDeliveryWork={onDeliveryWork}
+              onSellCategories={onSellCategories}
+              onBuyItem={onBuyItem}
+            />
           </div>
         )}
       </div>
 
-      {/* 底部快捷切换、缩放与打开当前面板 */}
-      <div className="map-footer-bar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      {/* 左下角位置与缩放条 + 右下角浮动操作按钮组 */}
+      <div className="map-hud-bottom">
+        <div className="map-footer-mini">
           <span>
-            位置：<strong style={{ color: 'var(--neon-cyan)' }}>{activeMapId === 'business' ? '产业区' : '生活区'} · {currentLocation.name}</strong>
-            {isMoving ? '（小跑赶路中...）' : ` · 着装：${wealthStage.outfitLabel}`}
+            📍 <strong style={{ color: 'var(--neon-cyan)' }}>{activeMapId === 'business' ? '产业区' : '生活区'} · {currentLocation.name}</strong>
+            {isMoving ? '（沿街赶路中...）' : ''}
           </span>
           <button
             className="pixel-btn"
@@ -746,14 +877,11 @@ export const CityMap: React.FC<CityMapProps> = ({
           >
             ⇄ 切至{activeMapId === 'business' ? '生活区' : '产业区'}
           </button>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           {[1, 1.4, 1.8].map((z) => (
             <button
               key={z}
               className={`pixel-btn ${zoom === z ? 'primary' : ''}`}
-              style={{ padding: '4px 8px', fontSize: 11 }}
+              style={{ padding: '4px 7px', fontSize: 11 }}
               onClick={() => {
                 setZoom(z);
                 if (z === 1) setPan({ x: 0, y: 0 });
@@ -765,10 +893,51 @@ export const CityMap: React.FC<CityMapProps> = ({
           ))}
           <button
             className="pixel-btn primary"
+            style={{ padding: '4px 8px', fontSize: 11 }}
             onClick={() => setOpenLocId(currentLocation.id)}
             disabled={isMoving}
           >
-            打开「{currentLocation.name}」面板
+            打开「{currentLocation.name}」
+          </button>
+          {onToggleLogsDrawer && (
+            <button
+              className="pixel-btn"
+              style={{ padding: '4px 8px', fontSize: 11 }}
+              onClick={onToggleLogsDrawer}
+            >
+              📜 日志 ({state.logs.length})
+            </button>
+          )}
+        </div>
+
+        {/* 右下角核心操作按钮组：结束本季 / 自动推进 / 背包 / 档案 */}
+        <div className="map-fab-dock">
+          {state.phase === 'business' && (
+            <button className="pixel-btn primary" onClick={onProceedToAction}>
+              进入行动 →
+            </button>
+          )}
+          {state.phase === 'action' && (
+            <button className="pixel-btn primary" onClick={onFinishQuarterActions}>
+              结束本季 →
+            </button>
+          )}
+          {(state.phase === 'business' || state.phase === 'action') && (
+            <button
+              className="pixel-btn auto"
+              onClick={() => {
+                setOpenLocId(null);
+                onAutoAdvance();
+              }}
+            >
+              ⚡ 自动推进
+            </button>
+          )}
+          <button className="pixel-btn primary" onClick={() => onOpenProfile('bag')}>
+            🎒 背包 (B)
+          </button>
+          <button className="pixel-btn auto" onClick={() => onOpenProfile('overview')}>
+            📋 档案 (C)
           </button>
         </div>
       </div>

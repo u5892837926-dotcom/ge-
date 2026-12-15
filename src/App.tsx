@@ -47,7 +47,7 @@ import {
   triggerRunAwayOverseas,
 } from './engine/specialEngine';
 import { executeNpcInteraction } from './engine/npcEngine';
-import { getAgeAndQuarter } from './engine/formatters';
+import { formatMoney, getAgeAndQuarter, getHeatTier } from './engine/formatters';
 import {
   loadSettings,
   saveSettings,
@@ -64,8 +64,10 @@ import {
   type SaveSlot,
   type SaveSlotMeta,
 } from './engine/storage';
+import { getEffectiveStressModifiers } from './engine/stressEngine';
 import {
   evaluateUnlockedMilestones,
+  getWealthStage,
   isRainyQuarter,
   isRareOrChainEvent,
   type MilestoneDef,
@@ -73,32 +75,66 @@ import {
 import { TitleScreen } from './components/TitleScreen';
 import { SettingsModal } from './components/SettingsModal';
 import { NewGameWizard } from './components/NewGameWizard';
-import { LeftStatusPanel } from './components/LeftStatusPanel';
 import { CityMap } from './components/CityMap';
 import { RightEventPanel } from './components/RightEventPanel';
-import { InventoryModal } from './components/InventoryModal';
 import { SaveSlotsModal } from './components/SaveSlotsModal';
 import { EndingScreen } from './components/EndingScreen';
 import { SettlementOverlay } from './components/SettlementOverlay';
+import { CharacterProfilePage, type ProfileTab } from './components/CharacterProfilePage';
 import { ProtagonistSprite } from './components/MapIcons';
 
 type ScreenView = 'title' | 'character_create' | 'playing';
+type PlayingView = 'map' | 'profile';
 
 const LOADING_TIPS = [
-  '💡 暴雨夜外卖单价激增，切去「生活区」配送站跑单更容易爆单！',
+  '💡 暴雨夜外卖单价激增，切去「生活区」外卖站点跑单更容易爆单！',
   '💡 精神压力进入焦虑区（45+）会让收益打折，记得逛公园或去医院做心理疏导。',
-  '💡 灰产、黑产虽来钱快，但记得洗白转正与准备保护伞，别等专案组上门才慌。',
-  '💡 点击左侧「🎒 背包 (B)」可随时打开随身手机查看风口与银行理财。',
+  '💡 点击左上角主角头像或右下角「📋 档案」即可进入全屏五标签个人档案。',
+  '💡 按 B 键直达随身背包与网银手机终端，随时查看当季风口！',
 ];
+
+const AnimatedHudMoney: React.FC<{ value: number }> = ({ value }) => {
+  const [display, setDisplay] = useState(value);
+  const prevRef = useRef(value);
+
+  useEffect(() => {
+    const startVal = prevRef.current;
+    const endVal = value;
+    prevRef.current = value;
+    if (startVal === endVal) return;
+
+    const startTime = performance.now();
+    const duration = 380;
+    let raf = 0;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplay(Math.round(startVal + (endVal - startVal) * eased));
+      if (t < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+
+  return <>{formatMoney(display)}</>;
+};
 
 export function App() {
   const [config, setConfig] = useState<GameConfigBundle | null>(null);
   const [configErrors, setConfigErrors] = useState<string[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [screen, setScreen] = useState<ScreenView>('title');
+  const [playingView, setPlayingView] = useState<PlayingView>('map');
+  const [profileTab, setProfileTab] = useState<ProfileTab>('overview');
+  const [showLogsDrawer, setShowLogsDrawer] = useState(false);
+  const [focusLocationReq, setFocusLocationReq] = useState<{
+    locationId: string;
+    mapId: MapId;
+    seq: number;
+  } | null>(null);
+
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
   const [showSettings, setShowSettings] = useState(false);
-  const [showInventory, setShowInventory] = useState(false);
   const [saveModalMode, setSaveModalMode] = useState<'save' | 'load' | null>(null);
   const [savesDirPath, setSavesDirPath] = useState<string | null>(null);
   const [slotMetas, setSlotMetas] = useState<Record<SaveSlot, SaveSlotMeta | null>>({
@@ -109,6 +145,7 @@ export function App() {
   });
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [hudPopups, setHudPopups] = useState<Array<{ id: number; delta: number }>>([]);
   const [trophyToast, setTrophyToast] = useState<MilestoneDef | null>(null);
   const [dismissedSettlementTurn, setDismissedSettlementTurn] = useState<number | null>(null);
   const [tipIndex, setTipIndex] = useState(0);
@@ -117,6 +154,8 @@ export function App() {
     seed: -1,
     ids: new Set(),
   });
+  const prevHudCashRef = useRef<{ cash: number; seed: number }>({ cash: 0, seed: -1 });
+  const popupSeqRef = useRef(0);
 
   const refreshSaveMetas = useCallback(async () => {
     const metas = await listAllSaveMetas();
@@ -157,6 +196,23 @@ export function App() {
     });
   }, [settings.sfxEnabled, settings.ambientEnabled, gameState]);
 
+  // Cash change float popup inside HUD
+  useEffect(() => {
+    if (!gameState) return;
+    const prev = prevHudCashRef.current;
+    prevHudCashRef.current = { cash: gameState.cash, seed: gameState.seed };
+    if (prev.seed !== gameState.seed) return;
+    const diff = gameState.cash - prev.cash;
+    if (diff === 0) return;
+
+    const id = ++popupSeqRef.current;
+    setHudPopups((list) => [...list.slice(-3), { id, delta: diff }]);
+    const timer = window.setTimeout(() => {
+      setHudPopups((list) => list.filter((p) => p.id !== id));
+    }, 1150);
+    return () => window.clearTimeout(timer);
+  }, [gameState]);
+
   // Global tactile click sound for pixel buttons & interactive cards
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
@@ -171,19 +227,32 @@ export function App() {
     return () => window.removeEventListener('pointerdown', onPointerDown, true);
   }, []);
 
-  // 快捷键 B / I 打开随身背包
+  // 快捷键 B / I 打开档案-背包；C 切换人物档案
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (screen !== 'playing' || !gameState) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       if (e.key === 'b' || e.key === 'B' || e.key === 'i' || e.key === 'I') {
         pixelAudio.play('click');
-        setShowInventory((v) => !v);
+        if (playingView === 'profile' && profileTab === 'bag') {
+          setPlayingView('map');
+        } else {
+          setProfileTab('bag');
+          setPlayingView('profile');
+        }
+      } else if (e.key === 'c' || e.key === 'C') {
+        pixelAudio.play('click');
+        if (playingView === 'profile') {
+          setPlayingView('map');
+        } else {
+          setProfileTab('overview');
+          setPlayingView('profile');
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [screen, gameState]);
+  }, [screen, gameState, playingView, profileTab]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -193,7 +262,6 @@ export function App() {
   };
 
   const syncMilestonesAndAudio = (prev: GameState | null, next: GameState) => {
-    // Seed reset on new/loaded game
     if (seenMilestonesRef.current.seed !== next.seed) {
       seenMilestonesRef.current = {
         seed: next.seed,
@@ -219,11 +287,19 @@ export function App() {
     if (next.phase === 'event' && next.currentEventId && next.currentEventId !== prev.currentEventId) {
       const evt = config?.events.find((e) => e.id === next.currentEventId);
       pixelAudio.play(evt && isRareOrChainEvent(evt) ? 'rare_event' : 'event');
-    } else if (next.hospitalizedThisTurn || (next.stats.stress >= 96 && prev.stats.stress < 96) || (next.stats.heat >= 85 && prev.stats.heat < 85)) {
+    } else if (
+      next.hospitalizedThisTurn ||
+      (next.stats.stress >= 96 && prev.stats.stress < 96) ||
+      (next.stats.heat >= 85 && prev.stats.heat < 85)
+    ) {
       pixelAudio.play('alert');
     } else if (
       next.businesses.length > prev.businesses.length ||
-      next.businesses.some((b, i) => prev.businesses[i] && (b.level > prev.businesses[i].level || b.branches > prev.businesses[i].branches))
+      next.businesses.some(
+        (b, i) =>
+          prev.businesses[i] &&
+          (b.level > prev.businesses[i].level || b.branches > prev.businesses[i].branches),
+      )
     ) {
       pixelAudio.play('upgrade');
     } else if (next.cash > prev.cash) {
@@ -237,6 +313,9 @@ export function App() {
     syncMilestonesAndAudio(gameState, next);
     if (next.phase !== 'summary') {
       setDismissedSettlementTurn(null);
+    }
+    if (next.phase === 'event') {
+      setPlayingView('map');
     }
     setGameState(next);
     const { label } = getAgeAndQuarter(next.turn, next.maxTurns);
@@ -306,6 +385,8 @@ export function App() {
     }
     const fresh = createNewGame(config, originId, talentIds, chosenDifficulty);
     setDismissedSettlementTurn(null);
+    setPlayingView('map');
+    setShowLogsDrawer(false);
     updateState(fresh, '新人生已开启，已自动存档');
     pixelAudio.play('upgrade');
     setScreen('playing');
@@ -320,6 +401,8 @@ export function App() {
       };
       setDismissedSettlementTurn(loaded.phase === 'summary' ? loaded.turn : null);
       setGameState(loaded);
+      setPlayingView('map');
+      setShowLogsDrawer(false);
       setSaveModalMode(null);
       setScreen('playing');
       showToast('已读取本地存档');
@@ -342,7 +425,8 @@ export function App() {
       await saveGameAsync(gameState, 'auto', label);
       await refreshSaveMetas();
     }
-    setShowInventory(false);
+    setPlayingView('map');
+    setShowLogsDrawer(false);
     setScreen('title');
   };
 
@@ -354,38 +438,124 @@ export function App() {
     Boolean(gameState!.lastResolvedEvent) &&
     dismissedSettlementTurn !== gameState!.turn;
 
+  const hudAge = gameState ? getAgeAndQuarter(gameState.turn, gameState.maxTurns) : null;
+  const hudStressStage = gameState ? getEffectiveStressModifiers(gameState, config) : null;
+  const hudHeatTier = gameState ? getHeatTier(gameState.stats.heat) : null;
+  const hudOrigin = gameState ? config.origins.find((o) => o.id === gameState.originId) : null;
+  const hudWealth = gameState ? getWealthStage(gameState) : null;
+  const hudPortraitKey =
+    hudWealth?.portraitOverride ?? hudOrigin?.portraitKey ?? 'portraits/protagonist/urban_village_youth';
+
   return (
     <div className="app-shell">
-      {screen === 'playing' && gameState && (
+      {screen === 'playing' && gameState && hudAge && hudStressStage && hudHeatTier && (
         <header className="topbar">
           <div className="topbar-brand">
-            <button className="pixel-btn" onClick={() => void handleReturnToTitle()}>
-              ← 返回标题
+            <button
+              className="pixel-btn"
+              style={{ padding: '5px 8px' }}
+              onClick={() => void handleReturnToTitle()}
+              title="保存并返回标题页"
+            >
+              ← 标题
             </button>
-            <span className="brand-title">搞钱人生</span>
-            <span className="brand-badge">
-              {isDesktopRuntime() ? 'Windows 单机版' : '桌面开发版'}
-            </span>
+
+            <button
+              type="button"
+              className={`pixel-btn hud-avatar-btn ${playingView === 'profile' ? 'primary' : ''}`}
+              onClick={() => {
+                if (playingView === 'profile') {
+                  setPlayingView('map');
+                } else {
+                  setProfileTab('overview');
+                  setPlayingView('profile');
+                }
+              }}
+              title="点击切换「角色档案」视图 (快捷键 C)"
+            >
+              <img
+                src={`./assets/${hudPortraitKey}.png`}
+                alt={hudOrigin?.name ?? '主角'}
+                className="hud-avatar-thumb"
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                }}
+              />
+              <div style={{ textAlign: 'left', lineHeight: 1.2 }}>
+                <div style={{ fontSize: 12, color: 'var(--neon-amber)' }}>
+                  {hudAge.label} <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>({Math.min(gameState.turn, gameState.maxTurns)}/{gameState.maxTurns})</span>
+                </div>
+                <div style={{ fontSize: 10, color: 'var(--neon-cyan)' }}>
+                  {playingView === 'profile' ? '🗺️ 点此回地图' : `👤 ${hudOrigin?.name ?? '档案'}`}
+                </div>
+              </div>
+            </button>
+
             {configErrors.length > 0 && (
               <span className="tag illegal">配置警告 {configErrors.length}</span>
             )}
           </div>
 
+          {/* 极简核心数值条：现金、压力、热度 */}
+          <div className="hud-vitals-strip">
+            <div className="hud-stat-chip" style={{ position: 'relative' }}>
+              <span className="hud-chip-label">💰 现金</span>
+              <strong style={{ color: gameState.cash >= 0 ? 'var(--neon-green)' : 'var(--neon-red)' }}>
+                <AnimatedHudMoney value={gameState.cash} />
+              </strong>
+              {hudPopups.map((p) => (
+                <span key={p.id} className={`cash-float-delta ${p.delta > 0 ? 'pos' : 'neg'}`}>
+                  {p.delta > 0 ? `+¥${p.delta.toLocaleString('zh-CN')}` : `-¥${Math.abs(p.delta).toLocaleString('zh-CN')}`}
+                </span>
+              ))}
+            </div>
+
+            <div className="hud-stat-chip hud-stress-chip" title={hudStressStage.hint}>
+              <span className="hud-chip-label">🧠 压力</span>
+              <div className="vital-track hud-mini-stress">
+                <div
+                  className={`vital-fill ${
+                    hudStressStage.id === 'anxious'
+                      ? 'stress-bar-anxious'
+                      : hudStressStage.id === 'depressed' || hudStressStage.id === 'breakdown'
+                        ? 'stress-bar-depressed'
+                        : ''
+                  }`}
+                  style={{
+                    width: `${Math.round(gameState.stats.stress)}%`,
+                    background: hudStressStage.colorToken,
+                  }}
+                />
+              </div>
+              <strong style={{ fontSize: 11, color: hudStressStage.colorToken }}>
+                {gameState.stats.stress}·{hudStressStage.label}
+              </strong>
+            </div>
+
+            <div className="hud-stat-chip" title={hudHeatTier.hint}>
+              <span className="hud-chip-label">🚨 热度</span>
+              <strong
+                style={{
+                  fontSize: 11,
+                  color:
+                    hudHeatTier.tone === 'critical' || hudHeatTier.tone === 'danger'
+                      ? 'var(--neon-red)'
+                      : 'var(--neon-amber)',
+                }}
+              >
+                {hudHeatTier.label}
+              </strong>
+            </div>
+          </div>
+
           <div className="topbar-actions">
-            {toast && (
-              <span className="topbar-toast">
-                ▶ {toast}
-              </span>
-            )}
+            {toast && <span className="topbar-toast">▶ {toast}</span>}
             <button
               className={`pixel-btn ${audioOn ? 'primary' : ''}`}
               onClick={toggleAudioQuick}
               title="一键开关音效与都市环境音"
             >
               {audioOn ? '🔊' : '🔇'}
-            </button>
-            <button className="pixel-btn primary" onClick={() => setShowInventory(true)}>
-              🎒 背包 (B)
             </button>
             <button className="pixel-btn" onClick={() => setSaveModalMode('save')}>
               💾 存档
@@ -397,7 +567,7 @@ export function App() {
               ⚙ 设置
             </button>
             <button className="pixel-btn danger" onClick={() => setScreen('character_create')}>
-              重新开局
+              重开
             </button>
           </div>
         </header>
@@ -436,31 +606,241 @@ export function App() {
       )}
 
       {screen === 'playing' && gameState && (
-        <>
-          <div className="main-grid">
-            <LeftStatusPanel
-              state={gameState}
-              config={config}
-              onOpenInventory={() => setShowInventory(true)}
-            />
+        <div className="playing-stage">
+          {playingView === 'map' ? (
+            <div className="fullscreen-map-enter">
+              <CityMap
+                state={gameState}
+                config={config}
+                animationSpeed={settings.animationSpeed}
+                isMapActive={playingView === 'map'}
+                focusLocationRequest={focusLocationReq}
+                onSwitchMap={(mapId: MapId) => {
+                  setGameState(switchActiveMap(gameState, mapId));
+                }}
+                onMoveToLocation={(locationId: string, mapId: MapId) => {
+                  setGameState(moveToLocation(gameState, locationId, mapId));
+                }}
+                onStartRoute={(routeId) => {
+                  const res = startBusinessRoute(gameState, config, routeId);
+                  updateState(res.state, res.message);
+                }}
+                onUpgradeRoute={(instanceId, targetId) => {
+                  const res = upgradeBusinessRoute(gameState, config, instanceId, targetId);
+                  updateState(res.state, res.message);
+                }}
+                onOpenBranch={(instanceId) => {
+                  const res = openBusinessBranch(gameState, config, instanceId);
+                  updateState(res.state, res.message);
+                }}
+                onAcquireCompetitor={(instanceId) => {
+                  const res = acquireCompetitor(gameState, config, instanceId);
+                  updateState(res.state, res.message);
+                }}
+                onHireStaff={(instanceId, kind) => {
+                  const res = hireBusinessStaff(
+                    gameState,
+                    config,
+                    instanceId,
+                    kind,
+                    getRngFromState(gameState),
+                  );
+                  updateState(res.state, res.message);
+                }}
+                onDismissStaff={(instanceId) => {
+                  const res = dismissBusinessStaff(gameState, instanceId);
+                  updateState(res.state, res.message);
+                }}
+                onLiquidate={(instanceId) => {
+                  const res = liquidateBusiness(gameState, instanceId);
+                  updateState(res.state, res.message);
+                }}
+                onLaunder={(instanceId, amount) => {
+                  const res = launderFundsToLegalBusiness(gameState, config, instanceId, amount);
+                  updateState(res.state, res.message);
+                }}
+                onRecruitScapegoat={() => {
+                  const res = recruitScapegoat(gameState);
+                  updateState(res.state, res.message);
+                }}
+                onBuildUmbrella={() => {
+                  const res = buildUmbrellaProtection(gameState);
+                  updateState(res.state, res.message);
+                }}
+                onRunAway={() => {
+                  const res = triggerRunAwayOverseas(gameState);
+                  updateState(res.state, res.message);
+                }}
+                onProceedToAction={() => {
+                  const next = proceedToActionPhase(
+                    gameState,
+                    config,
+                    getRngFromState(gameState),
+                  );
+                  updateState(next);
+                }}
+                onPerformAction={(
+                  action: QuarterlyActionType,
+                  opts?: { skillId?: SkillKey; withProtection?: boolean },
+                ) => {
+                  const prepared =
+                    gameState.phase === 'business'
+                      ? proceedToActionPhase(gameState, config, getRngFromState(gameState))
+                      : gameState;
+                  if (prepared.stats.energy <= 0) {
+                    updateState(prepared, '精神过劳卧床，本季跳过行动！');
+                    return;
+                  }
+                  const res = performQuarterlyAction(
+                    prepared,
+                    config,
+                    action,
+                    getRngFromState(prepared),
+                    opts,
+                  );
+                  updateState(res.state, res.message);
+                }}
+                onPerformPartTime={(jobId: string) => {
+                  const res = performPartTimeJob(
+                    gameState,
+                    config,
+                    jobId,
+                    getRngFromState(gameState),
+                  );
+                  updateState(res.state, res.message);
+                }}
+                onFinishQuarterActions={() => {
+                  const next = advanceToEventPhase(
+                    gameState,
+                    config,
+                    getRngFromState(gameState),
+                    { autoAdvance: false },
+                  );
+                  updateState(next);
+                }}
+                onAutoAdvance={() => {
+                  const next = advanceToEventPhase(
+                    gameState,
+                    config,
+                    getRngFromState(gameState),
+                    { autoAdvance: true },
+                  );
+                  updateState(next, '已自动推进至本季事件');
+                }}
+                onNpcInteract={(npcId, optionId) => {
+                  const res = executeNpcInteraction(
+                    gameState,
+                    config,
+                    npcId,
+                    optionId,
+                    getRngFromState(gameState),
+                  );
+                  updateState(res.state, res.message);
+                }}
+                onUnlockCareer={(careerId: CareerId, locationId: string) => {
+                  const res = unlockCareer(gameState, config, careerId, locationId);
+                  updateState(res.state, res.message);
+                }}
+                onSwitchCareer={(careerId: CareerId) => {
+                  const res = switchActiveCareer(gameState, config, careerId);
+                  updateState(res.state, res.message);
+                }}
+                onThiefWork={(locationId: string) => {
+                  const res = executeThiefAction(
+                    gameState,
+                    config,
+                    locationId,
+                    getRngFromState(gameState),
+                  );
+                  updateState(res.state, res.message);
+                }}
+                onSecurityWork={(locationId: string) => {
+                  const res = executeSecurityPatrol(
+                    gameState,
+                    config,
+                    locationId,
+                    getRngFromState(gameState),
+                  );
+                  updateState(res.state, res.message);
+                }}
+                onDeliveryWork={(targetZone) => {
+                  const res = executeDeliveryWork(
+                    gameState,
+                    config,
+                    targetZone,
+                    getRngFromState(gameState),
+                  );
+                  updateState(res.state, res.message);
+                }}
+                onSellCategories={(mode) => {
+                  const res = sellInventoryCategories(
+                    gameState,
+                    config,
+                    mode === 'fence' ? ['loot', 'valuable'] : ['trash', 'valuable'],
+                    mode,
+                  );
+                  updateState(res.state, res.message);
+                }}
+                onBuyItem={(itemId) => {
+                  const res = buyShopItem(gameState, config, itemId);
+                  updateState(res.state, res.message);
+                }}
+                onCollectTrash={(nodeId) => {
+                  const res = collectStreetTrash(gameState, config, nodeId);
+                  updateState(res.state, res.message);
+                }}
+                onOpenProfile={(tab = 'overview') => {
+                  setProfileTab(tab);
+                  setPlayingView('profile');
+                }}
+                onToggleLogsDrawer={() => setShowLogsDrawer((v) => !v)}
+              />
 
-            <CityMap
+              {/* 地图上右侧滑入浮层：触发事件卡或用户手动展开日志 */}
+              {(gameState.phase === 'event' || showLogsDrawer) && (
+                <RightEventPanel
+                  state={gameState}
+                  config={config}
+                  defaultAutoAdvance={settings.autoAdvanceMode}
+                  onSelectChoice={(choiceId) => {
+                    const res = resolveEventChoice(
+                      gameState,
+                      config,
+                      choiceId,
+                      getRngFromState(gameState),
+                    );
+                    updateState(res.state, res.ok ? undefined : res.message);
+                  }}
+                  onNextQuarter={(autoAdvanceNext) => {
+                    const next = startNextQuarter(
+                      gameState,
+                      config,
+                      getRngFromState(gameState),
+                      autoAdvanceNext,
+                    );
+                    updateState(next);
+                  }}
+                  onReopenSettlement={() => setDismissedSettlementTurn(null)}
+                  onClose={() => setShowLogsDrawer(false)}
+                />
+              )}
+            </div>
+          ) : (
+            <CharacterProfilePage
               state={gameState}
               config={config}
-              animationSpeed={settings.animationSpeed}
-              onSwitchMap={(mapId: MapId) => {
-                setGameState(switchActiveMap(gameState, mapId));
-              }}
-              onMoveToLocation={(locationId: string, mapId: MapId) => {
-                setGameState(moveToLocation(gameState, locationId, mapId));
-              }}
-              onStartRoute={(routeId) => {
-                const res = startBusinessRoute(gameState, config, routeId);
-                updateState(res.state, res.message);
-              }}
-              onUpgradeRoute={(instanceId, targetId) => {
-                const res = upgradeBusinessRoute(gameState, config, instanceId, targetId);
-                updateState(res.state, res.message);
+              initialTab={profileTab}
+              onChangeTab={setProfileTab}
+              onBackToMap={() => setPlayingView('map')}
+              onFocusLocation={(locationId, mapId) => {
+                const moved = moveToLocation(
+                  switchActiveMap(gameState, mapId),
+                  locationId,
+                  mapId,
+                );
+                setGameState(moved);
+                setPlayingView('map');
+                setFocusLocationReq({ locationId, mapId, seq: Date.now() });
               }}
               onOpenBranch={(instanceId) => {
                 const res = openBusinessBranch(gameState, config, instanceId);
@@ -484,6 +864,10 @@ export function App() {
                 const res = dismissBusinessStaff(gameState, instanceId);
                 updateState(res.state, res.message);
               }}
+              onUpgradeRoute={(instanceId, targetId) => {
+                const res = upgradeBusinessRoute(gameState, config, instanceId, targetId);
+                updateState(res.state, res.message);
+              }}
               onLiquidate={(instanceId) => {
                 const res = liquidateBusiness(gameState, instanceId);
                 updateState(res.state, res.message);
@@ -492,185 +876,6 @@ export function App() {
                 const res = launderFundsToLegalBusiness(gameState, config, instanceId, amount);
                 updateState(res.state, res.message);
               }}
-              onRecruitScapegoat={() => {
-                const res = recruitScapegoat(gameState);
-                updateState(res.state, res.message);
-              }}
-              onBuildUmbrella={() => {
-                const res = buildUmbrellaProtection(gameState);
-                updateState(res.state, res.message);
-              }}
-              onRunAway={() => {
-                const res = triggerRunAwayOverseas(gameState);
-                updateState(res.state, res.message);
-              }}
-              onProceedToAction={() => {
-                const next = proceedToActionPhase(
-                  gameState,
-                  config,
-                  getRngFromState(gameState),
-                );
-                updateState(next);
-              }}
-              onPerformAction={(
-                action: QuarterlyActionType,
-                opts?: { skillId?: SkillKey; withProtection?: boolean },
-              ) => {
-                const prepared =
-                  gameState.phase === 'business'
-                    ? proceedToActionPhase(gameState, config, getRngFromState(gameState))
-                    : gameState;
-                if (prepared.stats.energy <= 0) {
-                  updateState(prepared, '精神过劳卧床，本季跳过行动！');
-                  return;
-                }
-                const res = performQuarterlyAction(
-                  prepared,
-                  config,
-                  action,
-                  getRngFromState(prepared),
-                  opts,
-                );
-                updateState(res.state, res.message);
-              }}
-              onPerformPartTime={(jobId: string) => {
-                const res = performPartTimeJob(
-                  gameState,
-                  config,
-                  jobId,
-                  getRngFromState(gameState),
-                );
-                updateState(res.state, res.message);
-              }}
-              onFinishQuarterActions={() => {
-                const next = advanceToEventPhase(
-                  gameState,
-                  config,
-                  getRngFromState(gameState),
-                  { autoAdvance: false },
-                );
-                updateState(next);
-              }}
-              onAutoAdvance={() => {
-                const next = advanceToEventPhase(
-                  gameState,
-                  config,
-                  getRngFromState(gameState),
-                  { autoAdvance: true },
-                );
-                updateState(next, '已自动推进至本季事件');
-              }}
-              onNpcInteract={(npcId, optionId) => {
-                const res = executeNpcInteraction(
-                  gameState,
-                  config,
-                  npcId,
-                  optionId,
-                  getRngFromState(gameState),
-                );
-                updateState(res.state, res.message);
-              }}
-              onUnlockCareer={(careerId: CareerId, locationId: string) => {
-                const res = unlockCareer(gameState, config, careerId, locationId);
-                updateState(res.state, res.message);
-              }}
-              onSwitchCareer={(careerId: CareerId) => {
-                const res = switchActiveCareer(gameState, config, careerId);
-                updateState(res.state, res.message);
-              }}
-              onThiefWork={(locationId: string) => {
-                const res = executeThiefAction(
-                  gameState,
-                  config,
-                  locationId,
-                  getRngFromState(gameState),
-                );
-                updateState(res.state, res.message);
-              }}
-              onSecurityWork={(locationId: string) => {
-                const res = executeSecurityPatrol(
-                  gameState,
-                  config,
-                  locationId,
-                  getRngFromState(gameState),
-                );
-                updateState(res.state, res.message);
-              }}
-              onDeliveryWork={(targetZone) => {
-                const res = executeDeliveryWork(
-                  gameState,
-                  config,
-                  targetZone,
-                  getRngFromState(gameState),
-                );
-                updateState(res.state, res.message);
-              }}
-              onSellCategories={(mode) => {
-                const res = sellInventoryCategories(
-                  gameState,
-                  config,
-                  mode === 'fence' ? ['loot', 'valuable'] : ['trash', 'valuable'],
-                  mode,
-                );
-                updateState(res.state, res.message);
-              }}
-              onBuyItem={(itemId) => {
-                const res = buyShopItem(gameState, config, itemId);
-                updateState(res.state, res.message);
-              }}
-              onCollectTrash={(nodeId) => {
-                const res = collectStreetTrash(gameState, config, nodeId);
-                updateState(res.state, res.message);
-              }}
-            />
-
-            <RightEventPanel
-              state={gameState}
-              config={config}
-              defaultAutoAdvance={settings.autoAdvanceMode}
-              onSelectChoice={(choiceId) => {
-                const res = resolveEventChoice(
-                  gameState,
-                  config,
-                  choiceId,
-                  getRngFromState(gameState),
-                );
-                updateState(res.state, res.ok ? undefined : res.message);
-              }}
-              onNextQuarter={(autoAdvanceNext) => {
-                const next = startNextQuarter(
-                  gameState,
-                  config,
-                  getRngFromState(gameState),
-                  autoAdvanceNext,
-                );
-                updateState(next);
-              }}
-              onReopenSettlement={() => setDismissedSettlementTurn(null)}
-            />
-          </div>
-
-          {showSettlementModal && gameState && (
-            <SettlementOverlay
-              state={gameState}
-              defaultAutoAdvance={settings.autoAdvanceMode}
-              onNextQuarter={(autoAdvanceNext) => {
-                const next = startNextQuarter(
-                  gameState,
-                  config,
-                  getRngFromState(gameState),
-                  autoAdvanceNext,
-                );
-                updateState(next);
-              }}
-              onDismiss={() => setDismissedSettlementTurn(gameState.turn)}
-            />
-          )}
-
-          {showInventory && (
-            <InventoryModal
-              state={gameState}
-              config={config}
               onUseItem={(itemId) => {
                 const res = useInventoryItem(gameState, config, itemId);
                 updateState(res.state, res.message);
@@ -691,7 +896,23 @@ export function App() {
                 const res = bankRepayDebt(gameState, amt);
                 updateState(res.state, res.message);
               }}
-              onClose={() => setShowInventory(false)}
+            />
+          )}
+
+          {showSettlementModal && gameState && (
+            <SettlementOverlay
+              state={gameState}
+              defaultAutoAdvance={settings.autoAdvanceMode}
+              onNextQuarter={(autoAdvanceNext) => {
+                const next = startNextQuarter(
+                  gameState,
+                  config,
+                  getRngFromState(gameState),
+                  autoAdvanceNext,
+                );
+                updateState(next);
+              }}
+              onDismiss={() => setDismissedSettlementTurn(gameState.turn)}
             />
           )}
 
@@ -703,7 +924,7 @@ export function App() {
               onBackToTitle={() => void handleReturnToTitle()}
             />
           )}
-        </>
+        </div>
       )}
 
       {saveModalMode && (
