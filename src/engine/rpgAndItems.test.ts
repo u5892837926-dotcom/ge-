@@ -17,6 +17,11 @@ import { executeNpcInteraction, getNpcDialogueState, getNpcFavorability } from '
 import { createRng } from './rng';
 import { DIORAMA_BUILDINGS } from './dioramaBuildings';
 import {
+  getPerspectiveDepthScale,
+  projectWorldPoint,
+  unprojectScreenPoint,
+} from './perspective';
+import {
   buildMapNpcEntities,
   computeCameraTransform,
   findNearestInteractable,
@@ -322,6 +327,9 @@ describe('v5 Merged 16 Origins, 43 Item Effects & Step 3 RPG World Mechanics', (
           for (let j = i + 1; j < list.length; j++) {
             const d = Math.hypot(list[i].x - list[j].x, list[i].y - list[j].y);
             expect(d).toBeGreaterThanOrEqual(5.5);
+            const pi = projectWorldPoint(list[i].x, list[i].y);
+            const pj = projectWorldPoint(list[j].x, list[j].y);
+            expect(Math.hypot(pi[0] - pj[0], pi[1] - pj[1])).toBeGreaterThanOrEqual(3.8);
           }
         }
       }
@@ -334,6 +342,54 @@ describe('v5 Merged 16 Origins, 43 Item Effects & Step 3 RPG World Mechanics', (
     const locSet = new Set(config.locations.map((l) => l.id));
     for (const b of [...DIORAMA_BUILDINGS.business, ...DIORAMA_BUILDINGS.living]) {
       expect(locSet.has(b.locationId)).toBe(true);
+    }
+  });
+
+  it('v5.2 3/4 斜俯视透视可逆、纵深比例与全部 27 NPC 可对话正常', () => {
+    for (const [wx, wy] of [
+      [12, 14],
+      [51, 33],
+      [78, 56],
+      [58, 86],
+      [19, 55],
+      [88, 58],
+    ]) {
+      const [sx, sy] = projectWorldPoint(wx, wy);
+      const [rx, ry] = unprojectScreenPoint(sx, sy);
+      expect(Math.abs(rx - wx)).toBeLessThan(0.05);
+      expect(Math.abs(ry - wy)).toBeLessThan(0.05);
+    }
+
+    // Converging horizon check: top street span narrower than foreground span
+    const [topL] = projectWorldPoint(20, 5);
+    const [topR] = projectWorldPoint(80, 5);
+    const [botL] = projectWorldPoint(20, 95);
+    const [botR] = projectWorldPoint(80, 95);
+    expect(topR - topL).toBeLessThan(botR - botL);
+
+    // Stronger depth scale across horizon -> foreground
+    expect(getPerspectiveDepthScale(0)).toBeLessThan(0.7);
+    expect(getPerspectiveDepthScale(100)).toBeGreaterThan(1.1);
+
+    // Building heights raised >= 14% for enclosed storefronts so scaled hero (0.62x) <= 1/3 facade
+    const closedBuildings = [...DIORAMA_BUILDINGS.business, ...DIORAMA_BUILDINGS.living].filter(
+      (b) => b.style !== 'plaza_fountain' && b.style !== 'park_gazebo',
+    );
+    for (const b of closedBuildings) {
+      expect(b.heightPct).toBeGreaterThanOrEqual(14);
+    }
+
+    // All 27 NPCs appear cleanly on map and yield valid dialogue options
+    const game = createNewGame(config, 'urban_village_youth', ['number_sense'], 'normal', 777);
+    const busNpcs = buildMapNpcEntities('business', config, config.roads!.business, 'day');
+    const livNpcs = buildMapNpcEntities('living', config, config.roads!.living, 'day');
+    const visibleIds = new Set([...busNpcs, ...livNpcs].map((w) => w.npc.id));
+    expect(visibleIds.size).toBe(27);
+    for (const npc of config.npcs) {
+      expect(visibleIds.has(npc.id)).toBe(true);
+      const dlg = getNpcDialogueState(game, config, npc.id);
+      expect(dlg).not.toBeNull();
+      expect(dlg!.options.length).toBeGreaterThanOrEqual(1);
     }
   });
 });

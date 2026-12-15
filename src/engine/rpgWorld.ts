@@ -8,6 +8,8 @@ import type {
   TrashNode,
 } from '../types/game';
 import { clamp } from './formatters';
+import { DIORAMA_BUILDINGS } from './dioramaBuildings';
+import { projectWorldPoint } from './perspective';
 import {
   distPct,
   findNearestNode,
@@ -271,9 +273,31 @@ export function buildMapNpcEntities(
     const sameSpotCount = entities.filter((e) => e.locationId === hostLoc.id).length;
     const xSign = sameSpotCount % 2 === 0 ? -1 : 1;
 
-    // Candidate ring search so co-located NPCs never stack or overlap location plaques
+    // Candidate ring search prioritizing south/side open sidewalks so co-located NPCs never stack,
+    // tuck behind building rooftops, or collide with entrance prompts / plaques
+    const buildings = DIORAMA_BUILDINGS[mapId] ?? [];
+    const isBehindExtrudedRoof = (pt: Point2D): boolean =>
+      buildings.some(
+        (b) =>
+          b.style !== 'plaza_fountain' &&
+          pt[0] >= b.x1 - 2.0 &&
+          pt[0] <= b.x2 + 2.0 &&
+          pt[1] < b.yAnchor + 0.8 &&
+          pt[1] >= Math.max(0, b.y1 - b.heightPct * 0.6),
+      );
+
     const candidates: Point2D[] = [];
-    for (const r of [5.5, 8.0, 10.5, 13.0, 16.0, 19.5]) {
+    for (const r of [5.5, 8.2, 11.0, 14.0, 17.5, 21.5]) {
+      const sideAngles =
+        xSign < 0
+          ? [0.35, 0.78, 1.25, 1.75, 2.35, 2.8, 0.05, 3.05]
+          : [2.78, 2.35, 1.85, 1.35, 0.85, 0.4, 3.05, 0.05];
+      for (const ang of sideAngles) {
+        candidates.push([
+          clamp(stand[0] + Math.cos(ang) * r, 3.2, 96.8),
+          clamp(stand[1] + Math.sin(ang) * (r * 0.72), 4.2, 95.8),
+        ]);
+      }
       for (let i = 0; i < 16; i++) {
         const ang = (i / 16) * Math.PI * 2 + (xSign < 0 ? 0.25 : 2.9);
         candidates.push([
@@ -288,21 +312,36 @@ export function buildMapNpcEntities(
       }
     }
 
-    let npcPos: Point2D | null = null;
-    let bestPeerFallback: Point2D | null = null;
-    for (const cand of candidates) {
-      if (!isHeroPosWalkable(cand, net)) continue;
-      const clearOfPeers = entities.every((e) => distPct(cand, [e.x, e.y]) >= 6.0);
-      const clearOfPlaque = distPct(cand, [hostLoc.x, hostLoc.y]) >= 6.4;
-      if (clearOfPeers && clearOfPlaque) {
-        npcPos = cand;
-        break;
-      }
-      if (!bestPeerFallback && clearOfPeers) {
-        bestPeerFallback = cand;
-      }
-    }
-    const finalPos = npcPos ?? bestPeerFallback ?? stand;
+    const walkableCands = candidates.filter((cand) => isHeroPosWalkable(cand, net));
+    const checkPeersOk = (cand: Point2D, minWorld: number, minProj: number): boolean => {
+      const pCand = projectWorldPoint(cand[0], cand[1]);
+      return entities.every((e) => {
+        if (distPct(cand, [e.x, e.y]) < minWorld) return false;
+        const pPeer = projectWorldPoint(e.x, e.y);
+        return distPct(pCand, pPeer) >= minProj;
+      });
+    };
+
+    const pickFirst = (pred: (c: Point2D) => boolean): Point2D | null =>
+      walkableCands.find(pred) ?? null;
+
+    const finalPos =
+      pickFirst(
+        (c) =>
+          checkPeersOk(c, 7.6, 5.4) &&
+          !isBehindExtrudedRoof(c) &&
+          mapLocs.every((l) => distPct(c, [l.x, l.y]) >= 6.8) &&
+          distPct(c, stand) >= 4.2,
+      ) ??
+      pickFirst(
+        (c) =>
+          checkPeersOk(c, 6.8, 4.8) &&
+          !isBehindExtrudedRoof(c) &&
+          mapLocs.every((l) => distPct(c, [l.x, l.y]) >= 6.0),
+      ) ??
+      pickFirst((c) => checkPeersOk(c, 6.0, 4.0) && distPct(c, [hostLoc.x, hostLoc.y]) >= 5.5) ??
+      pickFirst((c) => entities.every((e) => distPct(c, [e.x, e.y]) >= 6.0)) ??
+      stand;
 
     const palette = FACTION_COLORS[npc.faction] ?? FACTION_COLORS.street;
     entities.push({

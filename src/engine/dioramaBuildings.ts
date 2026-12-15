@@ -1,17 +1,23 @@
 import type { DayPhase, LocationDef, MapId, RoadNetworkDef } from '../types/game';
+import {
+  getPerspectiveDepthScale,
+  HORIZON_TOP_PCT,
+  projectWorldPoint,
+  projectWorldUnclamped,
+} from './perspective';
 import { getLocationOpenStatus } from './worldClock';
 
 export interface DioramaBuildingSpec {
   id: string;
   locationId: string;
-  /** Bounds in 0..100 map percentage */
+  /** Bounds in 0..100 world percentage */
   x1: number;
   y1: number;
   x2: number;
   y2: number;
-  /** Y coordinate in map% used for Y-sorting (usually front ground line y2) */
+  /** Y coordinate in world% used for Y-sorting (front ground line y2) */
   yAnchor: number;
-  /** Visual extrusion height in map% above y1/y2 */
+  /** Visual extrusion height in % (raised ~1.5x+ so character <= 1/3 building height) */
   heightPct: number;
   style:
     | 'harbor'
@@ -62,7 +68,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 26,
       y2: 15,
       yAnchor: 15,
-      heightPct: 9,
+      heightPct: 14,
       style: 'harbor',
       wallColor: '#1e3a5f',
       wallShade: '#0f2540',
@@ -79,7 +85,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 29,
       y2: 35,
       yAnchor: 35,
-      heightPct: 10,
+      heightPct: 15.5,
       style: 'factory',
       wallColor: '#3f3f46',
       wallShade: '#27272a',
@@ -96,7 +102,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 49,
       y2: 23,
       yAnchor: 23,
-      heightPct: 16,
+      heightPct: 24,
       style: 'skyscraper',
       wallColor: '#1e3a5f',
       wallShade: '#0f172a',
@@ -113,7 +119,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 63,
       y2: 23,
       yAnchor: 23,
-      heightPct: 18,
+      heightPct: 26.5,
       style: 'skyscraper',
       wallColor: '#172554',
       wallShade: '#090d16',
@@ -130,7 +136,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 55,
       y2: 31.5,
       yAnchor: 31.5,
-      heightPct: 4,
+      heightPct: 6,
       style: 'plaza_fountain',
       wallColor: '#38bdf8',
       wallShade: '#0284c7',
@@ -146,7 +152,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 86,
       y2: 28,
       yAnchor: 28,
-      heightPct: 11,
+      heightPct: 16.5,
       style: 'campus',
       wallColor: '#7c2d12',
       wallShade: '#431407',
@@ -163,7 +169,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 99,
       y2: 34,
       yAnchor: 34,
-      heightPct: 10,
+      heightPct: 15.5,
       style: 'training',
       wallColor: '#1e293b',
       wallShade: '#0f172a',
@@ -180,7 +186,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 29,
       y2: 67,
       yAnchor: 67,
-      heightPct: 10.5,
+      heightPct: 16,
       style: 'old_town',
       wallColor: '#57534e',
       wallShade: '#292524',
@@ -197,7 +203,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 47.5,
       y2: 67,
       yAnchor: 67,
-      heightPct: 12.5,
+      heightPct: 19,
       style: 'mall_left',
       wallColor: '#312e81',
       wallShade: '#1e1b4b',
@@ -214,7 +220,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 63.5,
       y2: 67,
       yAnchor: 67,
-      heightPct: 12.5,
+      heightPct: 19,
       style: 'mall_right',
       wallColor: '#1e293b',
       wallShade: '#0f172a',
@@ -231,7 +237,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 85.5,
       y2: 67,
       yAnchor: 67,
-      heightPct: 12,
+      heightPct: 18,
       style: 'hospital',
       wallColor: '#cbd5e1',
       wallShade: '#64748b',
@@ -248,7 +254,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 99,
       y2: 67,
       yAnchor: 67,
-      heightPct: 10.5,
+      heightPct: 16,
       style: 'police',
       wallColor: '#1e3a8a',
       wallShade: '#172554',
@@ -265,7 +271,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 29,
       y2: 96,
       yAnchor: 96,
-      heightPct: 13.5,
+      heightPct: 21,
       style: 'tenement',
       wallColor: '#475569',
       wallShade: '#1e293b',
@@ -282,7 +288,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 64,
       y2: 96,
       yAnchor: 96,
-      heightPct: 8.5,
+      heightPct: 14,
       style: 'night_market',
       wallColor: '#7f1d1d',
       wallShade: '#450a0a',
@@ -301,7 +307,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 30,
       y2: 29,
       yAnchor: 29,
-      heightPct: 12,
+      heightPct: 18,
       style: 'villa',
       wallColor: '#e2e8f0',
       wallShade: '#94a3b8',
@@ -318,7 +324,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 60,
       y2: 22,
       yAnchor: 22,
-      heightPct: 8,
+      heightPct: 12,
       style: 'park_gazebo',
       wallColor: '#78350f',
       wallShade: '#451a03',
@@ -334,7 +340,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 96,
       y2: 28,
       yAnchor: 28,
-      heightPct: 9.5,
+      heightPct: 14.5,
       style: 'stadium',
       wallColor: '#334155',
       wallShade: '#1e293b',
@@ -351,7 +357,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 19.5,
       y2: 63.5,
       yAnchor: 63.5,
-      heightPct: 11.5,
+      heightPct: 17.5,
       style: 'apartment',
       wallColor: '#78716c',
       wallShade: '#44403c',
@@ -368,7 +374,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 37.5,
       y2: 51.5,
       yAnchor: 51.5,
-      heightPct: 11,
+      heightPct: 16.5,
       style: 'apartment',
       wallColor: '#64748b',
       wallShade: '#334155',
@@ -384,7 +390,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 55,
       y2: 68.5,
       yAnchor: 68.5,
-      heightPct: 7.5,
+      heightPct: 14,
       style: 'delivery',
       wallColor: '#0e7490',
       wallShade: '#155e75',
@@ -401,7 +407,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 97,
       y2: 64.5,
       yAnchor: 64.5,
-      heightPct: 13.5,
+      heightPct: 20.5,
       style: 'club',
       wallColor: '#3b0764',
       wallShade: '#1e1b4b',
@@ -418,7 +424,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 33.5,
       y2: 94.5,
       yAnchor: 94.5,
-      heightPct: 8.5,
+      heightPct: 14,
       style: 'scrap',
       wallColor: '#3f6212',
       wallShade: '#1a2e05',
@@ -435,7 +441,7 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
       x2: 79.5,
       y2: 91.5,
       yAnchor: 91.5,
-      heightPct: 9.5,
+      heightPct: 15,
       style: 'tavern',
       wallColor: '#7c2d12',
       wallShade: '#431407',
@@ -449,37 +455,116 @@ export const DIORAMA_BUILDINGS: Record<MapId, DioramaBuildingSpec[]> = {
 
 export const DIORAMA_PROPS: Record<MapId, DioramaPropSpec[]> = {
   business: [
-    { id: 'bp1', x: 35, y: 42.5, kind: 'lamp', heightPx: 30, radiusPct: 2.2 },
-    { id: 'bp2', x: 68, y: 42.5, kind: 'lamp', heightPx: 30, radiusPct: 2.2 },
-    { id: 'bp3', x: 35, y: 74, kind: 'lamp', heightPx: 30, radiusPct: 2.2 },
-    { id: 'bp4', x: 68, y: 74, kind: 'lamp', heightPx: 30, radiusPct: 2.2 },
-    { id: 'bp5', x: 51, y: 39.5, kind: 'lamp', heightPx: 30, radiusPct: 2.2 },
-    { id: 'bt1', x: 71, y: 35, kind: 'sakura', heightPx: 34, radiusPct: 3.2 },
-    { id: 'bt2', x: 93, y: 37.5, kind: 'pine', heightPx: 32, radiusPct: 3.0 },
-    { id: 'bt3', x: 41, y: 34, kind: 'sakura', heightPx: 32, radiusPct: 3.0 },
-    { id: 'bt4', x: 60, y: 34, kind: 'sakura', heightPx: 32, radiusPct: 3.0 },
-    { id: 'bt5', x: 70.5, y: 66, kind: 'pine', heightPx: 32, radiusPct: 3.0 },
-    { id: 'bt6', x: 68, y: 88, kind: 'lantern_post', heightPx: 30, radiusPct: 2.4 },
-    { id: 'bt7', x: 34, y: 88, kind: 'lantern_post', heightPx: 30, radiusPct: 2.4 },
+    { id: 'bp1', x: 35, y: 42.5, kind: 'lamp', heightPx: 34, radiusPct: 2.2 },
+    { id: 'bp2', x: 68, y: 42.5, kind: 'lamp', heightPx: 34, radiusPct: 2.2 },
+    { id: 'bp3', x: 35, y: 74, kind: 'lamp', heightPx: 34, radiusPct: 2.2 },
+    { id: 'bp4', x: 68, y: 74, kind: 'lamp', heightPx: 34, radiusPct: 2.2 },
+    { id: 'bp5', x: 51, y: 39.5, kind: 'lamp', heightPx: 34, radiusPct: 2.2 },
+    { id: 'bt1', x: 71, y: 35, kind: 'sakura', heightPx: 38, radiusPct: 3.2 },
+    { id: 'bt2', x: 93, y: 37.5, kind: 'pine', heightPx: 36, radiusPct: 3.0 },
+    { id: 'bt3', x: 41, y: 34, kind: 'sakura', heightPx: 35, radiusPct: 3.0 },
+    { id: 'bt4', x: 60, y: 34, kind: 'sakura', heightPx: 35, radiusPct: 3.0 },
+    { id: 'bt5', x: 70.5, y: 66, kind: 'pine', heightPx: 36, radiusPct: 3.0 },
+    { id: 'bt6', x: 68, y: 88, kind: 'lantern_post', heightPx: 34, radiusPct: 2.4 },
+    { id: 'bt7', x: 34, y: 88, kind: 'lantern_post', heightPx: 34, radiusPct: 2.4 },
   ],
   living: [
-    { id: 'lp1', x: 34, y: 22, kind: 'lamp', heightPx: 30, radiusPct: 2.2 },
-    { id: 'lp2', x: 19.5, y: 69, kind: 'lamp', heightPx: 30, radiusPct: 2.2 },
-    { id: 'lp3', x: 41, y: 83, kind: 'lamp', heightPx: 30, radiusPct: 2.2 },
-    { id: 'lp4', x: 70, y: 64.5, kind: 'lamp', heightPx: 30, radiusPct: 2.2 },
-    { id: 'lp5', x: 74.5, y: 49, kind: 'lamp', heightPx: 30, radiusPct: 2.2 },
-    { id: 'lt1', x: 44, y: 18, kind: 'sakura', heightPx: 36, radiusPct: 3.2 },
-    { id: 'lt2', x: 65, y: 18, kind: 'sakura', heightPx: 36, radiusPct: 3.2 },
-    { id: 'lt3', x: 47, y: 28, kind: 'pine', heightPx: 34, radiusPct: 3.0 },
-    { id: 'lt4', x: 66, y: 30, kind: 'sakura', heightPx: 34, radiusPct: 3.0 },
-    { id: 'lt5', x: 31, y: 31, kind: 'sakura', heightPx: 32, radiusPct: 3.0 },
-    { id: 'lt6', x: 75, y: 69, kind: 'lantern_post', heightPx: 30, radiusPct: 2.4 },
-    { id: 'lt7', x: 52, y: 80, kind: 'pine', heightPx: 32, radiusPct: 3.0 },
+    { id: 'lp1', x: 34, y: 22, kind: 'lamp', heightPx: 34, radiusPct: 2.2 },
+    { id: 'lp2', x: 19.5, y: 69, kind: 'lamp', heightPx: 34, radiusPct: 2.2 },
+    { id: 'lp3', x: 41, y: 83, kind: 'lamp', heightPx: 34, radiusPct: 2.2 },
+    { id: 'lp4', x: 70, y: 64.5, kind: 'lamp', heightPx: 34, radiusPct: 2.2 },
+    { id: 'lp5', x: 74.5, y: 49, kind: 'lamp', heightPx: 34, radiusPct: 2.2 },
+    { id: 'lt1', x: 44, y: 18, kind: 'sakura', heightPx: 39, radiusPct: 3.2 },
+    { id: 'lt2', x: 65, y: 18, kind: 'sakura', heightPx: 39, radiusPct: 3.2 },
+    { id: 'lt3', x: 47, y: 28, kind: 'pine', heightPx: 37, radiusPct: 3.0 },
+    { id: 'lt4', x: 66, y: 30, kind: 'sakura', heightPx: 37, radiusPct: 3.0 },
+    { id: 'lt5', x: 31, y: 31, kind: 'sakura', heightPx: 35, radiusPct: 3.0 },
+    { id: 'lt6', x: 75, y: 69, kind: 'lantern_post', heightPx: 34, radiusPct: 2.4 },
+    { id: 'lt7', x: 52, y: 80, kind: 'pine', heightPx: 36, radiusPct: 3.0 },
   ],
 };
 
+function drawProjectedQuad(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  width: number,
+  height: number,
+  fill: string | CanvasGradient,
+  opts?: { southCurbPx?: number; southCurbColor?: string; topHighlight?: string; strokeColor?: string },
+) {
+  const toPx = (pt: [number, number]): [number, number] => [
+    (pt[0] / 100) * width,
+    (pt[1] / 100) * height,
+  ];
+  const tl = toPx(projectWorldUnclamped(x1, y1));
+  const tr = toPx(projectWorldUnclamped(x2, y1));
+  const br = toPx(projectWorldUnclamped(x2, y2));
+  const bl = toPx(projectWorldUnclamped(x1, y2));
+
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.moveTo(tl[0], tl[1]);
+  ctx.lineTo(tr[0], tr[1]);
+  ctx.lineTo(br[0], br[1]);
+  ctx.lineTo(bl[0], bl[1]);
+  ctx.closePath();
+  ctx.fill();
+
+  if (opts?.southCurbPx && opts.southCurbPx > 0) {
+    ctx.fillStyle = opts.southCurbColor ?? '#090d16';
+    ctx.beginPath();
+    ctx.moveTo(bl[0], bl[1]);
+    ctx.lineTo(br[0], br[1]);
+    ctx.lineTo(br[0], br[1] + opts.southCurbPx);
+    ctx.lineTo(bl[0], bl[1] + opts.southCurbPx);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  if (opts?.topHighlight) {
+    ctx.strokeStyle = opts.topHighlight;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(tl[0], tl[1]);
+    ctx.lineTo(tr[0], tr[1]);
+    ctx.stroke();
+  }
+
+  if (opts?.strokeColor) {
+    ctx.strokeStyle = opts.strokeColor;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
+}
+
+function strokePerspectiveSegment(
+  ctx: CanvasRenderingContext2D,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  width: number,
+  height: number,
+  baseStrokeW: number,
+  color: string,
+  yShiftPx = 0,
+) {
+  const [sx1, sy1] = projectWorldPoint(ax, ay);
+  const [sx2, sy2] = projectWorldPoint(bx, by);
+  const dScale = getPerspectiveDepthScale((ay + by) * 0.5);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(1.5, baseStrokeW * dScale);
+  ctx.beginPath();
+  ctx.moveTo((sx1 / 100) * width, (sy1 / 100) * height + yShiftPx);
+  ctx.lineTo((sx2 / 100) * width, (sy2 / 100) * height + yShiftPx);
+  ctx.stroke();
+}
+
 /**
- * Bake the rich oblique HD-2D street, plaza, grass meadow, harbor water & raised sidewalk floor once per resize/map.
+ * Bake the 3/4 oblique projective HD-2D street, cobblestone plaza, harbor quay seawall & sunken lanes.
  */
 export function bakeDioramaGround(
   mapId: MapId,
@@ -493,190 +578,254 @@ export function bakeDioramaGround(
   const ctx = off.getContext('2d');
   if (!ctx) return off;
 
-  const toX = (p: number) => (p / 100) * off.width;
-  const toY = (p: number) => (p / 100) * off.height;
+  const toScreen = (wx: number, wy: number): [number, number] => {
+    const p = projectWorldUnclamped(wx, wy);
+    return [(p[0] / 100) * off.width, (p[1] / 100) * off.height];
+  };
 
-  // 1. Base rich soil / midnight asphalt terrain
-  ctx.fillStyle = mapId === 'business' ? '#141926' : '#121c1d';
-  ctx.fillRect(0, 0, off.width, off.height);
+  // 1. Atmospheric Distant Skyline Horizon (top ~11%)
+  const horizonPx = (HORIZON_TOP_PCT / 100) * off.height;
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonPx + 24);
+  skyGrad.addColorStop(0, '#0a1024');
+  skyGrad.addColorStop(0.65, '#192647');
+  skyGrad.addColorStop(1, '#263459');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, off.width, horizonPx + 24);
 
-  // Subtle pixel cobblestone checkerboard micro-texture
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
-  const tile = 16;
-  for (let y = 0; y < off.height; y += tile) {
-    for (let x = ((y / tile) % 2) * tile; x < off.width; x += tile * 2) {
-      ctx.fillRect(x, y, tile, tile);
+  // Subtle distant pixel skyline towers along horizon silhouette
+  const skylineHeights = [26, 42, 30, 56, 38, 62, 34, 48, 28, 52, 40, 66, 36, 44, 30];
+  const towerW = off.width / skylineHeights.length;
+  for (let i = 0; i < skylineHeights.length; i++) {
+    const tx = i * towerW;
+    const th = skylineHeights[i];
+    const ty = Math.max(2, horizonPx + 8 - th);
+    ctx.fillStyle = i % 2 === 0 ? '#0d1428' : '#121c36';
+    ctx.fillRect(tx, ty, towerW + 1, th + 10);
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(56, 189, 248, 0.28)' : 'rgba(251, 191, 36, 0.22)';
+    for (let wy = ty + 5; wy < horizonPx + 2; wy += 6) {
+      for (let wx = tx + 4; wx < tx + towerW - 6; wx += 7) {
+        if ((wx + wy + i) % 3 !== 0) {
+          ctx.fillRect(wx, wy, 2, 2);
+        }
+      }
     }
   }
 
-  // 2. District terrain pads (water, lawns, stone plazas, sports track)
+  // 2. Outer Boundless Diorama Terrain Skirt (extends past 0..100 so perspective edges fill screen)
+  drawProjectedQuad(
+    ctx,
+    -38,
+    0,
+    138,
+    108,
+    off.width,
+    off.height,
+    mapId === 'business' ? '#131926' : '#121d1c',
+  );
+
+  // Perspective radiating cobblestone / pavement grid converging toward northern horizon
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.032)';
+  ctx.lineWidth = 1;
+  for (let wx = -24; wx <= 124; wx += 4) {
+    const pTop = toScreen(wx, 0);
+    const pBot = toScreen(wx, 102);
+    ctx.beginPath();
+    ctx.moveTo(pTop[0], pTop[1]);
+    ctx.lineTo(pBot[0], pBot[1]);
+    ctx.stroke();
+  }
+  for (let wy = 4; wy <= 100; wy += 4) {
+    const pL = toScreen(-30, wy);
+    const pR = toScreen(130, wy);
+    ctx.beginPath();
+    ctx.moveTo(pL[0], pL[1]);
+    ctx.lineTo(pR[0], pR[1]);
+    ctx.stroke();
+  }
+
+  // 3. District 3D Terrain Plinths & Seawall
   if (mapId === 'business') {
-    // Harbor water basin top-left
-    const waterGrad = ctx.createLinearGradient(0, 0, toX(31), toY(18));
-    waterGrad.addColorStop(0, '#071c33');
-    waterGrad.addColorStop(1, '#0d2e4d');
-    ctx.fillStyle = waterGrad;
-    ctx.fillRect(0, 0, toX(30), toY(18));
-    // Timber harbor pier deck
-    ctx.fillStyle = '#4a3525';
-    ctx.fillRect(toX(2), toY(13), toX(25), toY(5));
-    ctx.fillStyle = '#2d1e14';
-    for (let px = 3; px < 26; px += 2) {
-      ctx.fillRect(toX(px), toY(13), 2, toY(5));
+    // Deep Harbor Bay Water spanning outer top-left offscreen edge smoothly
+    const waterTop = toScreen(0, 0);
+    const waterBot = toScreen(0, 19);
+    const waterGrad = ctx.createLinearGradient(0, waterTop[1], 0, waterBot[1]);
+    waterGrad.addColorStop(0, '#051529');
+    waterGrad.addColorStop(1, '#0d3254');
+    drawProjectedQuad(ctx, -38, 0, 30, 19.5, off.width, off.height, waterGrad);
+
+    // Timber Harbor Pier & Extruded Stone Quay Wall with wet water line
+    drawProjectedQuad(ctx, -6, 12.5, 28, 17, off.width, off.height, '#4e3724', {
+      southCurbPx: 8,
+      southCurbColor: '#1f2937',
+      topHighlight: 'rgba(253, 230, 138, 0.25)',
+    });
+    // Timber deck planks in perspective
+    ctx.strokeStyle = 'rgba(15, 10, 6, 0.45)';
+    ctx.lineWidth = 1.4;
+    for (let px = -4; px <= 27; px += 2) {
+      const a = toScreen(px, 12.5);
+      const b = toScreen(px, 17);
+      ctx.beginPath();
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+      ctx.stroke();
     }
 
-    // CBD marble civic plaza (center-top)
-    ctx.fillStyle = '#232b42';
-    ctx.fillRect(toX(37), toY(23), toX(28), toY(14));
-    ctx.strokeStyle = '#38bdf8';
-    ctx.globalAlpha = 0.28;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(toX(38), toY(24), toX(26), toY(12));
-    ctx.globalAlpha = 1;
+    // CBD Marble Civic Plaza with raised granite edge
+    drawProjectedQuad(ctx, 37, 22, 65, 37, off.width, off.height, '#232c44', {
+      southCurbPx: 5,
+      southCurbColor: '#0e1320',
+      topHighlight: 'rgba(125, 211, 252, 0.26)',
+      strokeColor: 'rgba(56, 189, 248, 0.24)',
+    });
 
-    // University manicured green campus
-    ctx.fillStyle = '#183629';
-    ctx.fillRect(toX(72), toY(2), toX(27), toY(35));
-    // Track oval on east side
+    // University manicured green campus extending slightly off right flank
+    drawProjectedQuad(ctx, 72, 2, 134, 37, off.width, off.height, '#183828', {
+      southCurbPx: 5,
+      southCurbColor: '#0c1f16',
+      topHighlight: 'rgba(134, 239, 172, 0.22)',
+    });
+    // Perspective athletics track oval inside campus
+    const trackP = toScreen(93, 20);
+    const trackD = getPerspectiveDepthScale(20);
     ctx.strokeStyle = '#991b1b';
-    ctx.lineWidth = Math.max(4, off.width * 0.008);
+    ctx.lineWidth = Math.max(3, 5 * trackD);
     ctx.beginPath();
-    ctx.ellipse(toX(93), toY(20), toX(4.5), toY(7), 0, 0, Math.PI * 2);
+    ctx.ellipse(trackP[0], trackP[1], off.width * 0.032 * trackD, off.height * 0.044 * trackD, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Old town brick alley & Commercial street warm pavers
-    ctx.fillStyle = '#262028';
-    ctx.fillRect(toX(2), toY(47), toX(28), toY(21));
-    ctx.fillStyle = '#1f2336';
-    ctx.fillRect(toX(37), toY(47), toX(28), toY(21));
+    // Old Town warm brick terrace & Commercial plaza
+    drawProjectedQuad(ctx, -20, 47, 30, 68, off.width, off.height, '#292228', {
+      southCurbPx: 6,
+      southCurbColor: '#120e12',
+      topHighlight: 'rgba(251, 191, 36, 0.16)',
+    });
+    drawProjectedQuad(ctx, 37, 47, 65, 68, off.width, off.height, '#202438', {
+      southCurbPx: 6,
+      southCurbColor: '#0b0e19',
+      topHighlight: 'rgba(255, 62, 138, 0.2)',
+    });
 
     // Hospital clean lawn & Police concrete apron
-    ctx.fillStyle = '#182b2e';
-    ctx.fillRect(toX(72), toY(47), toX(15), toY(21));
+    drawProjectedQuad(ctx, 72, 47, 134, 68, off.width, off.height, '#182b2e', {
+      southCurbPx: 6,
+      southCurbColor: '#0b1618',
+      topHighlight: 'rgba(74, 222, 128, 0.18)',
+    });
 
-    // Urban village & Night market warm street mats
-    ctx.fillStyle = '#2a1c22';
-    ctx.fillRect(toX(37), toY(79), toX(28), toY(19));
+    // Night Market & Urban Village blocks
+    drawProjectedQuad(ctx, -20, 79, 30, 100, off.width, off.height, '#1c1d28', {
+      southCurbPx: 5,
+      southCurbColor: '#090b12',
+    });
+    drawProjectedQuad(ctx, 37, 79, 65, 100, off.width, off.height, '#2e1c23', {
+      southCurbPx: 5,
+      southCurbColor: '#120a0e',
+      topHighlight: 'rgba(251, 191, 36, 0.25)',
+    });
   } else {
-    // Living map: Upscale villa manicured green estate
-    ctx.fillStyle = '#17382b';
-    ctx.fillRect(toX(1), toY(2), toX(31), toY(29));
-    // Turquoise villa pool
-    ctx.fillStyle = '#0891b2';
-    ctx.fillRect(toX(14), toY(19), toX(8), toY(5));
+    // Living map: Upscale villa lawn + Central Park + Stadium + outer meadow
+    drawProjectedQuad(ctx, -36, 2, 32, 31, off.width, off.height, '#17382b', {
+      southCurbPx: 5,
+      southCurbColor: '#0a1c15',
+      topHighlight: 'rgba(134, 239, 172, 0.24)',
+    });
+    drawProjectedQuad(ctx, 14, 19, 22, 24, off.width, off.height, '#0891b2', {
+      southCurbPx: 2,
+      southCurbColor: '#065f75',
+      topHighlight: 'rgba(224, 242, 254, 0.45)',
+    });
 
-    // Central park meadow & scenic pond
-    ctx.fillStyle = '#1a422d';
-    ctx.fillRect(toX(38), toY(4), toX(32), toY(32));
+    drawProjectedQuad(ctx, 38, 4, 70, 36, off.width, off.height, '#1a422d', {
+      southCurbPx: 5,
+      southCurbColor: '#0c2116',
+      topHighlight: 'rgba(134, 239, 172, 0.2)',
+    });
+    const pondP = toScreen(49, 21);
+    const pondD = getPerspectiveDepthScale(21);
     ctx.fillStyle = '#0e4a6b';
     ctx.beginPath();
-    ctx.ellipse(toX(49), toY(21), toX(7.5), toY(5), 0, 0, Math.PI * 2);
+    ctx.ellipse(pondP[0], pondP[1], off.width * 0.056 * pondD, off.height * 0.036 * pondD, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Athletics stadium crimson track & emerald pitch
-    ctx.fillStyle = '#19352a';
-    ctx.fillRect(toX(73), toY(4), toX(25), toY(30));
+    drawProjectedQuad(ctx, 73, 4, 134, 34, off.width, off.height, '#19352a', {
+      southCurbPx: 5,
+      southCurbColor: '#0a1b14',
+    });
+    const stadP = toScreen(85.5, 18);
+    const stadD = getPerspectiveDepthScale(18);
     ctx.fillStyle = '#7f1d1d';
     ctx.beginPath();
-    ctx.ellipse(toX(85.5), toY(18), toX(9), toY(9.5), 0, 0, Math.PI * 2);
+    ctx.ellipse(stadP[0], stadP[1], off.width * 0.072 * stadD, off.height * 0.068 * stadD, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#15803d';
     ctx.beginPath();
-    ctx.ellipse(toX(85.5), toY(18), toX(6), toY(6), 0, 0, Math.PI * 2);
+    ctx.ellipse(stadP[0], stadP[1], off.width * 0.048 * stadD, off.height * 0.044 * stadD, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Waste yard earth/steel & Nightlife bar/club courtyard
-    ctx.fillStyle = '#24231b';
-    ctx.fillRect(toX(3), toY(72), toX(31), toY(24));
-    ctx.fillStyle = '#231630';
-    ctx.fillRect(toX(75), toY(40), toX(24), toY(26));
-    ctx.fillStyle = '#291e1a';
-    ctx.fillRect(toX(57), toY(74), toX(24), toY(20));
+    drawProjectedQuad(ctx, -20, 72, 34, 98, off.width, off.height, '#24231b', {
+      southCurbPx: 5,
+      southCurbColor: '#100f0b',
+    });
+    drawProjectedQuad(ctx, 75, 40, 128, 66, off.width, off.height, '#241630', {
+      southCurbPx: 5,
+      southCurbColor: '#100817',
+      topHighlight: 'rgba(255, 62, 138, 0.2)',
+    });
+    drawProjectedQuad(ctx, 57, 74, 83, 94, off.width, off.height, '#2a1e1a', {
+      southCurbPx: 5,
+      southCurbColor: '#120b09',
+      topHighlight: 'rgba(251, 191, 36, 0.2)',
+    });
   }
 
-  // 3. Raised Concrete Sidewalks along walkEdges (with 3D beveled curb drop!)
+  // 4. Perspective-Scaled Raised Sidewalks + Sunken Asphalt Streets
   if (roadNet) {
-    const sidewalkW = Math.max(18, off.width * 0.025);
+    const baseSidewalkW = Math.max(16, off.width * 0.023);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Shadow curb drop underneath sidewalks
-    ctx.strokeStyle = '#070b14';
-    ctx.lineWidth = sidewalkW + 5;
     for (const [u, v] of roadNet.walkEdges) {
       const a = roadNet.walkNodes[u];
       const b = roadNet.walkNodes[v];
       if (!a || !b) continue;
-      ctx.beginPath();
-      ctx.moveTo(toX(a[0]), toY(a[1]) + 3);
-      ctx.lineTo(toX(b[0]), toY(b[1]) + 3);
-      ctx.stroke();
+      strokePerspectiveSegment(ctx, a[0], a[1], b[0], b[1], off.width, off.height, baseSidewalkW + 4, '#070b14', 3.5);
     }
-
-    // Sidewalk stone surface
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = sidewalkW;
     for (const [u, v] of roadNet.walkEdges) {
       const a = roadNet.walkNodes[u];
       const b = roadNet.walkNodes[v];
       if (!a || !b) continue;
-      ctx.beginPath();
-      ctx.moveTo(toX(a[0]), toY(a[1]));
-      ctx.lineTo(toX(b[0]), toY(b[1]));
-      ctx.stroke();
+      strokePerspectiveSegment(ctx, a[0], a[1], b[0], b[1], off.width, off.height, baseSidewalkW, '#364359', 0);
+      strokePerspectiveSegment(
+        ctx,
+        a[0],
+        a[1],
+        b[0],
+        b[1],
+        off.width,
+        off.height,
+        Math.max(4, baseSidewalkW - 5),
+        'rgba(226, 232, 240, 0.16)',
+        -1.2,
+      );
     }
 
-    // Top sun-kissed sidewalk lip
-    ctx.strokeStyle = 'rgba(203, 213, 225, 0.22)';
-    ctx.lineWidth = sidewalkW - 4;
-    for (const [u, v] of roadNet.walkEdges) {
-      const a = roadNet.walkNodes[u];
-      const b = roadNet.walkNodes[v];
-      if (!a || !b) continue;
-      ctx.beginPath();
-      ctx.moveTo(toX(a[0]), toY(a[1]) - 1);
-      ctx.lineTo(toX(b[0]), toY(b[1]) - 1);
-      ctx.stroke();
-    }
-
-    // 4. Asphalt vehicle roads along carEdges
-    const roadW = Math.max(28, off.width * 0.044);
-    ctx.strokeStyle = '#111622';
-    ctx.lineWidth = roadW + 4;
+    const baseRoadW = Math.max(24, off.width * 0.041);
     for (const [u, v] of roadNet.carEdges) {
       const a = roadNet.carNodes[u];
       const b = roadNet.carNodes[v];
       if (!a || !b) continue;
-      ctx.beginPath();
-      ctx.moveTo(toX(a[0]), toY(a[1]));
-      ctx.lineTo(toX(b[0]), toY(b[1]));
-      ctx.stroke();
+      strokePerspectiveSegment(ctx, a[0], a[1], b[0], b[1], off.width, off.height, baseRoadW + 4, '#0f1420');
+      strokePerspectiveSegment(ctx, a[0], a[1], b[0], b[1], off.width, off.height, baseRoadW, '#1e2433');
     }
 
-    ctx.strokeStyle = '#1e2433';
-    ctx.lineWidth = roadW;
+    // Center dashed lane dividers
+    ctx.setLineDash([9, 9]);
     for (const [u, v] of roadNet.carEdges) {
       const a = roadNet.carNodes[u];
       const b = roadNet.carNodes[v];
       if (!a || !b) continue;
-      ctx.beginPath();
-      ctx.moveTo(toX(a[0]), toY(a[1]));
-      ctx.lineTo(toX(b[0]), toY(b[1]));
-      ctx.stroke();
-    }
-
-    // Crisp yellow dashed lane dividers
-    ctx.strokeStyle = 'rgba(251, 191, 36, 0.52)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([10, 10]);
-    for (const [u, v] of roadNet.carEdges) {
-      const a = roadNet.carNodes[u];
-      const b = roadNet.carNodes[v];
-      if (!a || !b) continue;
-      ctx.beginPath();
-      ctx.moveTo(toX(a[0]), toY(a[1]));
-      ctx.lineTo(toX(b[0]), toY(b[1]));
-      ctx.stroke();
+      strokePerspectiveSegment(ctx, a[0], a[1], b[0], b[1], off.width, off.height, 2, 'rgba(251, 191, 36, 0.55)');
     }
     ctx.setLineDash([]);
   }
@@ -699,59 +848,67 @@ export function drawDioramaBuilding(
   },
 ): void {
   const { width, height, dayPhase, isOpen, heroPos, bizStars, hasTrend, timeSec } = opts;
-  const x1 = (b.x1 / 100) * width;
-  const x2 = (b.x2 / 100) * width;
-  const y1 = (b.y1 / 100) * height;
-  const y2 = (b.y2 / 100) * height;
-  const w = Math.max(20, x2 - x1);
-  const footH = Math.max(12, y2 - y1);
-  const facadeH = Math.max(18, (b.heightPct / 100) * height);
+  const pBL = projectWorldPoint(b.x1, b.y2);
+  const pBR = projectWorldPoint(b.x2, b.y2);
+  const roofBackWorldY = Math.max(0, b.y2 - (b.y2 - b.y1) * 0.56);
+  const pTL = projectWorldPoint(b.x1, roofBackWorldY);
+  const pTR = projectWorldPoint(b.x2, roofBackWorldY);
 
-  // Check Y-Sort Foreground Occlusion: if Hero stands behind building base (hero.y < yAnchor)
-  // AND horizontally inside building visual footprint, turn building foreground semi-transparent!
-  const heroPxX = (heroPos.x / 100) * width;
-  const heroPxY = (heroPos.y / 100) * height;
-  const roofTopY = y1 - facadeH;
+  const bx1 = (pBL[0] / 100) * width;
+  const bx2 = (pBR[0] / 100) * width;
+  const by2 = (pBL[1] / 100) * height;
+  const rBackX1 = (pTL[0] / 100) * width;
+  const rBackX2 = (pTR[0] / 100) * width;
+  const rBackYGround = (pTL[1] / 100) * height;
+
+  const dScale = getPerspectiveDepthScale(b.yAnchor);
+  const w = Math.max(22, bx2 - bx1);
+  const facadeH = Math.max(24, (b.heightPct / 100) * height * Math.max(0.74, dScale * 0.94));
+  const frontTopY = Math.max(10, by2 - facadeH);
+  const roofH = Math.max(10, Math.min(by2 - rBackYGround, facadeH * 0.48));
+  const roofBackY = Math.max(2, frontTopY - roofH);
+
+  // Perspective occlusion check against hero's projected screen coordinates
+  const heroProj = projectWorldPoint(heroPos.x, heroPos.y);
+  const heroPxX = (heroProj[0] / 100) * width;
+  const heroPxY = (heroProj[1] / 100) * height;
   const isOccludingHero =
-    heroPxY < y2 - 2 &&
-    heroPxY >= roofTopY - 8 &&
-    heroPxX >= x1 - 10 &&
-    heroPxX <= x2 + 10;
+    heroPxY < by2 - 2 &&
+    heroPxY >= roofBackY - 8 &&
+    heroPxX >= Math.min(bx1, rBackX1) - 10 &&
+    heroPxX <= Math.max(bx2, rBackX2) + 10;
 
   ctx.save();
   if (isOccludingHero) {
     ctx.globalAlpha = 0.42;
   }
 
-  // Oblique ground cast shadow shifting with Sun / Moon time
+  // Oblique cast shadow onto ground plane
   const shadowShiftX =
-    dayPhase === 'dawn' ? -14 : dayPhase === 'dusk' ? 16 : dayPhase === 'night' ? 10 : 6;
+    dayPhase === 'dawn' ? -13 : dayPhase === 'dusk' ? 16 : dayPhase === 'night' ? 9 : 6;
   const shadowShiftY = dayPhase === 'day' ? 5 : 9;
-  ctx.fillStyle = 'rgba(4, 6, 14, 0.45)';
+  ctx.fillStyle = 'rgba(4, 6, 14, 0.48)';
   ctx.beginPath();
-  ctx.moveTo(x1, y2);
-  ctx.lineTo(x2, y2);
-  ctx.lineTo(x2 + shadowShiftX, y2 + shadowShiftY);
-  ctx.lineTo(x1 + shadowShiftX, y2 + shadowShiftY);
+  ctx.moveTo(bx1, by2);
+  ctx.lineTo(bx2, by2);
+  ctx.lineTo(bx2 + shadowShiftX * dScale, by2 + shadowShiftY * dScale);
+  ctx.lineTo(bx1 + shadowShiftX * dScale, by2 + shadowShiftY * dScale);
   ctx.closePath();
   ctx.fill();
 
   const isLitTime = dayPhase === 'dusk' || dayPhase === 'night';
   const dimFactor = isOpen ? 1 : 0.45;
 
-  // Special open park gazebo
   if (b.style === 'park_gazebo') {
-    const cx = (x1 + x2) * 0.5;
-    // Wooden pillars
+    const cx = (bx1 + bx2) * 0.5;
     ctx.fillStyle = '#78350f';
-    ctx.fillRect(x1 + 6, y2 - facadeH, 5, facadeH);
-    ctx.fillRect(x2 - 11, y2 - facadeH, 5, facadeH);
-    // Pagoda-like pitched roof
+    ctx.fillRect(bx1 + 6, by2 - facadeH * 0.72, 4, facadeH * 0.72);
+    ctx.fillRect(bx2 - 10, by2 - facadeH * 0.72, 4, facadeH * 0.72);
     ctx.fillStyle = b.roofColor;
     ctx.beginPath();
-    ctx.moveTo(x1 - 6, y2 - facadeH + 4);
-    ctx.lineTo(cx, y1 - facadeH - 6);
-    ctx.lineTo(x2 + 6, y2 - facadeH + 4);
+    ctx.moveTo(bx1 - 6, by2 - facadeH * 0.68);
+    ctx.lineTo(cx, roofBackY - 2);
+    ctx.lineTo(bx2 + 6, by2 - facadeH * 0.68);
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = b.roofRim;
@@ -761,165 +918,152 @@ export function drawDioramaBuilding(
     return;
   }
 
-  // Fountain centerpiece
   if (b.style === 'plaza_fountain') {
-    const cx = (x1 + x2) * 0.5;
-    const cy = (y1 + y2) * 0.5;
+    const cx = (bx1 + bx2) * 0.5;
+    const cy = (by2 + roofBackY) * 0.52;
+    const rx = w * 0.52;
+    const ry = Math.max(8, roofH * 0.58);
     ctx.fillStyle = '#475569';
     ctx.beginPath();
-    ctx.ellipse(cx, cy, w * 0.52, footH * 0.65, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy + 4, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#0284c7';
     ctx.beginPath();
-    ctx.ellipse(cx, cy - 2, w * 0.42, footH * 0.48, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy, rx * 0.84, ry * 0.78, 0, 0, Math.PI * 2);
     ctx.fill();
-    // Animated water jet spark
-    const jet = 6 + Math.sin(timeSec * 6) * 2.5;
+    const jet = 7 + Math.sin(timeSec * 6) * 2.5;
     ctx.fillStyle = '#e0f2fe';
-    ctx.fillRect(cx - 2, cy - 6 - jet, 4, jet + 4);
+    ctx.fillRect(cx - 2, cy - 8 - jet, 4, jet + 6);
     ctx.restore();
     return;
   }
 
-  // Stadium open-air stands + bright floodlights
   if (b.style === 'stadium') {
     ctx.fillStyle = b.wallShade;
-    ctx.fillRect(x1, y2 - facadeH * 0.55, w, facadeH * 0.55);
+    ctx.fillRect(bx1, frontTopY + facadeH * 0.28, w, facadeH * 0.72);
     ctx.fillStyle = b.roofColor;
-    ctx.fillRect(x1 - 3, y1 - facadeH * 0.4, w + 6, footH * 0.38);
+    ctx.beginPath();
+    ctx.moveTo(rBackX1 - 3, roofBackY + roofH * 0.2);
+    ctx.lineTo(rBackX2 + 3, roofBackY + roofH * 0.2);
+    ctx.lineTo(bx2 + 3, frontTopY + facadeH * 0.3);
+    ctx.lineTo(bx1 - 3, frontTopY + facadeH * 0.3);
+    ctx.closePath();
+    ctx.fill();
     ctx.strokeStyle = b.roofRim;
     ctx.lineWidth = 2;
-    ctx.strokeRect(x1 - 3, y1 - facadeH * 0.4, w + 6, footH * 0.38);
+    ctx.stroke();
     ctx.restore();
     return;
   }
 
-  // Standard 2.5D Oblique Extruded Block:
-  // Front wall spans [x1..x2, (y2 - facadeH)..y2]
-  // Rooftop slab spans [x1..x2, (y1 - facadeH)..(y2 - facadeH)]
-  const frontTopY = y2 - facadeH;
-  const roofBackY = y1 - facadeH;
+  // 1. Concrete Foundation Plinth along front curb
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(bx1 - 2, by2 - 4, w + 4, 5);
 
-  // Front vertical wall + right bevel shading
+  // 2. Front Vertical Wall + Oblique Right Side Bevel Wing
   ctx.fillStyle = b.wallColor;
-  ctx.fillRect(x1, frontTopY, w, facadeH);
+  ctx.fillRect(bx1, frontTopY, w, by2 - frontTopY);
+  const sideWingW = Math.max(7, w * 0.14);
   ctx.fillStyle = b.wallShade;
-  ctx.fillRect(x2 - Math.max(8, w * 0.16), frontTopY, Math.max(8, w * 0.16), facadeH);
+  ctx.beginPath();
+  ctx.moveTo(bx2 - sideWingW, frontTopY);
+  ctx.lineTo(rBackX2 + sideWingW * 0.35, roofBackY + roofH * 0.35);
+  ctx.lineTo(rBackX2 + sideWingW * 0.35, by2 - roofH * 0.25);
+  ctx.lineTo(bx2, by2);
+  ctx.closePath();
+  ctx.fill();
 
-  // Rooftop plane (elevated slab with recessed inner parapet, eaves trim & architectural roof props)
-  const roofH = Math.max(10, frontTopY - roofBackY);
+  ctx.strokeStyle = 'rgba(4, 6, 12, 0.72)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(bx1, frontTopY, w, by2 - frontTopY);
+
+  // 3. Foreshortened Trapezoidal 3/4 Rooftop Slab
   ctx.fillStyle = b.roofColor;
-  ctx.fillRect(x1, roofBackY, w, roofH);
+  ctx.beginPath();
+  ctx.moveTo(rBackX1, roofBackY);
+  ctx.lineTo(rBackX2, roofBackY);
+  ctx.lineTo(bx2, frontTopY);
+  ctx.lineTo(bx1, frontTopY);
+  ctx.closePath();
+  ctx.fill();
 
-  // Recessed interior gravel/tile deck inside parapet wall
-  if (w > 28 && roofH > 16) {
-    ctx.fillStyle = 'rgba(10, 14, 26, 0.34)';
-    ctx.fillRect(x1 + 5, roofBackY + 5, w - 10, roofH - 10);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x1 + 5, roofBackY + 5, w - 10, roofH - 10);
+  // Inner rooftop parapet rim
+  if (w > 30 && roofH > 12) {
+    ctx.fillStyle = 'rgba(8, 12, 22, 0.32)';
+    ctx.beginPath();
+    ctx.moveTo(rBackX1 + 5, roofBackY + 4);
+    ctx.lineTo(rBackX2 - 5, roofBackY + 4);
+    ctx.lineTo(bx2 - 5, frontTopY - 4);
+    ctx.lineTo(bx1 + 5, frontTopY - 4);
+    ctx.closePath();
+    ctx.fill();
   }
 
   ctx.strokeStyle = b.roofRim;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(x1, roofBackY, w, roofH);
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(rBackX1, roofBackY);
+  ctx.lineTo(rBackX2, roofBackY);
+  ctx.lineTo(bx2, frontTopY);
+  ctx.lineTo(bx1, frontTopY);
+  ctx.closePath();
+  ctx.stroke();
 
-  // Architectural roof specialization per style so every district reads clearly in diorama view
-  if (b.style === 'villa' || b.style === 'campus' || b.style === 'old_town' || b.style === 'tavern') {
-    // Pitched hip/gable ridge line + shingle ribs
-    const ridgeY = roofBackY + roofH * 0.5;
+  // Style-specific roof props
+  const roofCenterX = (rBackX1 + rBackX2 + bx1 + bx2) * 0.25;
+  const roofCenterY = (roofBackY + frontTopY) * 0.5;
+  if (b.style === 'skyscraper') {
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(roofCenterX, roofCenterY, w * 0.22, roofH * 0.28, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(roofCenterX - 1.5, roofBackY - 12, 3, 12);
+    ctx.fillStyle = Math.floor(timeSec * 2) % 2 === 0 ? '#ef4444' : '#38bdf8';
+    ctx.fillRect(roofCenterX - 2.5, roofBackY - 15, 5, 4);
+  } else if (b.style === 'hospital') {
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.ellipse(roofCenterX, roofCenterY, w * 0.24, roofH * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(roofCenterX - 2.5, roofCenterY - 6, 5, 12);
+    ctx.fillRect(roofCenterX - 7, roofCenterY - 2, 14, 4);
+  } else if (b.style === 'villa' || b.style === 'campus' || b.style === 'old_town' || b.style === 'tavern') {
     ctx.strokeStyle = 'rgba(254, 240, 138, 0.45)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(x1 + 10, ridgeY);
-    ctx.lineTo(x2 - 10, ridgeY);
+    ctx.moveTo(roofCenterX - w * 0.34, roofCenterY);
+    ctx.lineTo(roofCenterX + w * 0.34, roofCenterY);
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.25)';
-    ctx.lineWidth = 1;
-    for (let rx = x1 + 14; rx < x2 - 10; rx += 14) {
-      ctx.beginPath();
-      ctx.moveTo(rx, roofBackY + 4);
-      ctx.lineTo(rx, frontTopY - 4);
-      ctx.stroke();
-    }
-  } else if (b.style === 'skyscraper') {
-    // Glass grid skylight & heli/beacon pad + spire
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(x1 + w * 0.5, roofBackY + roofH * 0.5, Math.min(w, roofH) * 0.26, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillRect(x1 + w * 0.5 - 2, roofBackY - 14, 3, 14);
-    ctx.fillStyle = Math.floor(timeSec * 2) % 2 === 0 ? '#ef4444' : '#38bdf8';
-    ctx.fillRect(x1 + w * 0.5 - 3, roofBackY - 16, 5, 4);
-  } else if (b.style === 'hospital') {
-    // Rooftop Red Cross helipad emblem
-    const rcx = x1 + w * 0.5;
-    const rcy = roofBackY + roofH * 0.5;
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.arc(rcx, rcy, Math.min(w, roofH) * 0.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ef4444';
-    ctx.fillRect(rcx - 3, rcy - 9, 6, 18);
-    ctx.fillRect(rcx - 9, rcy - 3, 18, 6);
-  } else if (b.style === 'club') {
-    // Neon rooftop lounge terrace, laser beam bar & VIP skylight
-    ctx.strokeStyle = b.neonColor;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x1 + 10, roofBackY + 9, w - 20, roofH - 18);
-    ctx.fillStyle = isLitTime ? 'rgba(255, 62, 138, 0.28)' : 'rgba(168, 85, 247, 0.2)';
-    ctx.fillRect(x1 + 14, roofBackY + 13, w - 28, roofH - 26);
   } else if (b.style === 'scrap' || b.style === 'factory' || b.style === 'harbor') {
-    // Stacked industrial crates / corrugated sawtooth skylights
     const crateColors = ['#b91c1c', '#1d4ed8', '#d97706', '#047857'];
-    for (let cx = x1 + 8, idx = 0; cx < x2 - 22; cx += 24, idx++) {
+    for (let cx = bx1 + 10, idx = 0; cx < bx2 - 22; cx += 22, idx++) {
       ctx.fillStyle = crateColors[idx % crateColors.length];
-      ctx.fillRect(cx, roofBackY + 7, 18, Math.min(12, roofH * 0.45));
+      ctx.fillRect(cx, roofCenterY - 4, 14, Math.min(10, roofH * 0.42));
       ctx.strokeStyle = 'rgba(0,0,0,0.45)';
       ctx.lineWidth = 1;
-      ctx.strokeRect(cx, roofBackY + 7, 18, Math.min(12, roofH * 0.45));
+      ctx.strokeRect(cx, roofCenterY - 4, 14, Math.min(10, roofH * 0.42));
     }
-  } else if (b.style === 'tenement' || b.style === 'apartment') {
-    // Clustered urban village AC condensers, blue tin sheds & rooftop water tanks
-    ctx.fillStyle = '#1e3a8a';
-    ctx.fillRect(x1 + 10, roofBackY + 8, Math.max(16, w * 0.28), Math.min(16, roofH * 0.42));
-    ctx.fillStyle = '#cbd5e1';
-    ctx.beginPath();
-    ctx.arc(x2 - 18, roofBackY + 14, 6, 0, Math.PI * 2);
-    ctx.fill();
+  } else {
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(roofCenterX - w * 0.25, roofBackY + 4, 8, 5);
   }
 
-  // Parapet bevel line separating roof & front wall
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
-  ctx.fillRect(x1, frontTopY, w, 3);
+  // 4. Facade Window Grid (keeps upper floors clean above ground entrance)
+  const actualFacadeH = by2 - frontTopY;
+  const doorH = Math.min(actualFacadeH * 0.44, Math.max(28, 42 * dScale));
+  const doorW = Math.min(w * 0.38, Math.max(18, Math.round(doorH * 0.64)));
+  const upperZoneH = Math.max(12, actualFacadeH - doorH - 10);
 
-  // Rooftop HVAC condensers
-  ctx.fillStyle = '#94a3b8';
-  ctx.fillRect(x1 + 8, roofBackY + 5, 9, 6);
-  if (w > 85) {
-    ctx.fillRect(x1 + 22, roofBackY + 6, 8, 5);
-  }
-  if (b.style === 'night_market') {
-    // Festive striped market awnings along front edge
-    for (let sx = x1 + 4; sx < x2 - 14; sx += 18) {
-      ctx.fillStyle = Math.floor(sx / 18) % 2 === 0 ? '#ef4444' : '#fbbf24';
-      ctx.fillRect(sx, frontTopY + facadeH * 0.25, 14, 10);
-    }
-  } else if (b.style === 'club' || b.style === 'mall_left' || b.style === 'mall_right' || b.style === 'tavern') {
-    // Colorful ground storefront awning
-    ctx.fillStyle = b.neonColor;
-    ctx.fillRect(x1 + 6, y2 - 11, w - 12, 6);
-  }
-
-  // Facade windows (day glass vs dusk/night warm/neon glow vs midnight closed)
   const cols = Math.max(2, Math.floor((w - 16) / 14));
-  const rows = Math.max(1, Math.floor((facadeH - 12) / 13));
+  const rows = Math.max(1, Math.floor(upperZoneH / 13));
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const wx = x1 + 9 + c * ((w - 18) / cols);
+      const wx = bx1 + 8 + c * ((w - 16) / cols);
       const wy = frontTopY + 7 + r * 12;
+      if (wy + 8 >= by2 - doorH - 4) continue;
       const litHash = (c * 7 + r * 13 + b.id.charCodeAt(0)) % 5 !== 0;
       if (isLitTime && isOpen && litHash) {
         ctx.fillStyle =
@@ -933,20 +1077,63 @@ export function drawDioramaBuilding(
       } else {
         ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
       }
-      ctx.fillRect(wx, wy, 7, 7);
+      ctx.fillRect(wx, wy, Math.min(7, (w - 18) / cols - 3), 7);
     }
   }
 
-  // Illuminated rooftop/facade pixel sign + Trend / Owned stars
+  // 5. Storefront Awning + Proportional Doorway (~1.45x taller than hero -> Hero ≈ 2/3 door height!)
+  const doorX = bx1 + (w - doorW) * 0.5;
+  const doorY = by2 - doorH;
+
+  if (b.style === 'night_market') {
+    for (let sx = bx1 + 4; sx < bx2 - 14; sx += 16) {
+      ctx.fillStyle = Math.floor(sx / 16) % 2 === 0 ? '#ef4444' : '#fbbf24';
+      ctx.fillRect(sx, doorY - 10, 13, 9);
+    }
+  } else {
+    ctx.fillStyle = isOpen ? b.neonColor : '#475569';
+    ctx.globalAlpha *= isOpen ? 0.85 : 0.45;
+    ctx.fillRect(doorX - 5, doorY - 7, doorW + 10, 5);
+    ctx.globalAlpha = isOccludingHero ? 0.42 : 1;
+  }
+
+  // Door recess frame + warm lit interior doorway + concrete step
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(doorX - 2, doorY - 2, doorW + 4, doorH + 2);
+  ctx.fillStyle = isOpen ? (isLitTime ? '#fbbf24' : '#38bdf8') : '#1e293b';
+  ctx.globalAlpha *= isOpen ? (isLitTime ? 0.82 : 0.45) : 0.8;
+  ctx.fillRect(doorX, doorY, doorW, doorH - 2);
+  ctx.globalAlpha = isOccludingHero ? 0.42 : 1;
+
+  // Double door vertical divider & transom window line
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(doorX + doorW * 0.5 - 1, doorY, 2, doorH - 2);
+  ctx.fillRect(doorX, doorY + Math.max(5, doorH * 0.22), doorW, 2);
+
+  // Concrete entrance step & subtle ground light spill
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(doorX - 4, by2 - 2, doorW + 8, 4);
+  if (isOpen && isLitTime) {
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
+    ctx.beginPath();
+    ctx.moveTo(doorX, by2 + 1);
+    ctx.lineTo(doorX + doorW, by2 + 1);
+    ctx.lineTo(doorX + doorW + 8, by2 + 16);
+    ctx.lineTo(doorX - 8, by2 + 16);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 6. Pixel Facade Sign & Owned Stars
   if (b.labelSign) {
-    const signW = Math.min(w - 6, b.labelSign.length * 10 + 12);
-    const signX = x1 + (w - signW) * 0.5;
-    const signY = frontTopY - 8;
-    ctx.fillStyle = 'rgba(9, 13, 24, 0.92)';
-    ctx.fillRect(signX, signY, signW, 14);
+    const signW = Math.min(w - 6, b.labelSign.length * 9 + 12);
+    const signX = bx1 + (w - signW) * 0.5;
+    const signY = frontTopY - 7;
+    ctx.fillStyle = 'rgba(9, 13, 24, 0.94)';
+    ctx.fillRect(signX, signY, signW, 13);
     ctx.strokeStyle = isOpen ? b.neonColor : '#475569';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(signX, signY, signW, 14);
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(signX, signY, signW, 13);
     ctx.fillStyle = isOpen ? '#fef08a' : '#94a3b8';
     ctx.globalAlpha *= dimFactor;
     ctx.font = 'bold 9px "Fusion Pixel 12px", sans-serif';
@@ -959,7 +1146,7 @@ export function drawDioramaBuilding(
     ctx.font = 'bold 10px "Fusion Pixel 12px", sans-serif';
     ctx.textAlign = 'right';
     ctx.fillStyle = '#fbbf24';
-    ctx.fillText(badgeTxt, x2 - 4, roofBackY + 12);
+    ctx.fillText(badgeTxt, bx2 - 4, frontTopY - 2);
   }
 
   ctx.restore();
@@ -977,15 +1164,16 @@ export function drawDioramaProp(
   },
 ): void {
   const { width, height, dayPhase, heroPos, timeSec } = opts;
-  const px = (prop.x / 100) * width;
-  const py = (prop.y / 100) * height;
-  const heroPxX = (heroPos.x / 100) * width;
-  const heroPxY = (heroPos.y / 100) * height;
+  const projP = projectWorldPoint(prop.x, prop.y);
+  const px = (projP[0] / 100) * width;
+  const py = (projP[1] / 100) * height;
+  const heroProj = projectWorldPoint(heroPos.x, heroPos.y);
+  const heroPxX = (heroProj[0] / 100) * width;
+  const heroPxY = (heroProj[1] / 100) * height;
 
-  const depthScale = 0.85 + (prop.y / 100) * 0.28;
+  const depthScale = getPerspectiveDepthScale(prop.y);
   const h = prop.heightPx * depthScale;
 
-  // Translucent crown occlusion if hero walks behind tree/lamp
   const isOccluding =
     heroPxY < py &&
     heroPxY >= py - h - 4 &&
@@ -994,8 +1182,7 @@ export function drawDioramaProp(
   ctx.save();
   if (isOccluding) ctx.globalAlpha = 0.42;
 
-  // Soft ground oval shadow
-  ctx.fillStyle = 'rgba(4, 6, 12, 0.52)';
+  ctx.fillStyle = 'rgba(4, 6, 12, 0.56)';
   ctx.beginPath();
   ctx.ellipse(px + 3, py + 1, 9 * depthScale, 3.2 * depthScale, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -1003,10 +1190,8 @@ export function drawDioramaProp(
   const sway = Math.sin(timeSec * 1.8 + px * 0.05) * 1.3;
 
   if (prop.kind === 'sakura' || prop.kind === 'pine') {
-    // Trunk
     ctx.fillStyle = '#5c3a21';
     ctx.fillRect(px - 2.5 * depthScale, py - h * 0.45, 5 * depthScale, h * 0.45);
-    // Canopy puffs
     if (prop.kind === 'sakura') {
       ctx.fillStyle = dayPhase === 'night' ? '#831843' : '#f472b6';
       ctx.beginPath();
@@ -1026,7 +1211,6 @@ export function drawDioramaProp(
       ctx.fill();
     }
   } else {
-    // Ornate streetlamp or night-market lantern post
     ctx.fillStyle = '#334155';
     ctx.fillRect(px - 1.5, py - h, 3, h);
     ctx.fillStyle = prop.kind === 'lantern_post' ? '#ef4444' : '#fde047';

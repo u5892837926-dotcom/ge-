@@ -24,6 +24,7 @@ import {
   type Point2D,
 } from '../engine/roadGraph';
 import { renderRpgWorld } from '../engine/rpgCanvasRenderer';
+import { projectWorldPoint, unprojectScreenPoint } from '../engine/perspective';
 import {
   buildMapNpcEntities,
   computeCameraTransform,
@@ -776,10 +777,11 @@ export const CityMap: React.FC<CityMapProps> = ({
             canvas.height = targetPxH;
           }
 
+          const heroProj = projectWorldPoint(heroPosRef.current.x, heroPosRef.current.y);
           const targetCam = computeCameraTransform(
             W,
             H,
-            [heroPosRef.current.x, heroPosRef.current.y],
+            heroProj,
             ws.zoom,
           );
           if (!cameraRef.current.initialized) {
@@ -952,10 +954,11 @@ export const CityMap: React.FC<CityMapProps> = ({
     const cam = cameraRef.current;
     const worldX = (localX - cam.tx) / Math.max(0.5, cam.scale);
     const worldY = (localY - cam.ty) / Math.max(0.5, cam.scale);
-    const pctX = clamp((worldX / Math.max(1, rect.width)) * 100, 2, 98);
-    const pctY = clamp((worldY / Math.max(1, rect.height)) * 100, 3.5, 97);
+    const screenPctX = clamp((worldX / Math.max(1, rect.width)) * 100, 0, 100);
+    const screenPctY = clamp((worldY / Math.max(1, rect.height)) * 100, 0, 100);
+    const [pctX, pctY] = unprojectScreenPoint(screenPctX, screenPctY);
 
-    const clickedNpc = worldNpcs.find((w) => distPct([pctX, pctY], [w.x, w.y]) <= 3.6);
+    const clickedNpc = worldNpcs.find((w) => distPct([pctX, pctY], [w.x, w.y]) <= 4.2);
     if (clickedNpc) {
       const distHeroToNpc = distPct(
         [heroPosRef.current.x, heroPosRef.current.y],
@@ -1156,12 +1159,14 @@ export const CityMap: React.FC<CityMapProps> = ({
 
           {/* Layer 2: Synchronized 60fps DOM Interactive Hotspots & Proximity Bubble */}
           <div ref={overlayRef} className="rpg-world-overlay">
-            {visibleTrashNodes.map((node) => (
+            {visibleTrashNodes.map((node) => {
+              const [px, py] = projectWorldPoint(node.x, node.y);
+              return (
               <button
                 key={node.id}
                 type="button"
                 className="map-trash-node"
-                style={{ left: `${node.x}%`, top: `${node.y}%`, opacity: 0.01, width: 28, height: 24 }}
+                style={{ left: `${px}%`, top: `${py}%`, opacity: 0.01, width: 28, height: 24 }}
                 onClick={(e) => {
                   e.stopPropagation();
                   const dist = distPct([heroPosRef.current.x, heroPosRef.current.y], [node.x, node.y]);
@@ -1173,14 +1178,17 @@ export const CityMap: React.FC<CityMapProps> = ({
                 }}
                 title={`点击走近拾取：${node.label}`}
               />
-            ))}
+              );
+            })}
 
-            {worldNpcs.map((wn) => (
+            {worldNpcs.map((wn) => {
+              const [px, py] = projectWorldPoint(wn.x, wn.y);
+              return (
               <button
                 key={wn.npc.id}
                 type="button"
                 className="rpg-npc-hitbox"
-                style={{ left: `${wn.x}%`, top: `${wn.y}%` }}
+                style={{ left: `${px}%`, top: `${py}%` }}
                 title={`点击前往与「${wn.npc.name}」交谈`}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -1194,9 +1202,11 @@ export const CityMap: React.FC<CityMapProps> = ({
                   }
                 }}
               />
-            ))}
+              );
+            })}
 
             {mapLocations.map((loc) => {
+              const [locProjX, locProjY] = projectWorldPoint(loc.x, loc.y);
               const trendNames = getLocationTrends(loc);
               const hasTrend = trendNames.length > 0;
               const isOpenNow = locationOpenMap.get(loc.id) ?? true;
@@ -1222,7 +1232,7 @@ export const CityMap: React.FC<CityMapProps> = ({
                   key={loc.id}
                   type="button"
                   className={`map-hotspot ${isNearThis ? 'current' : ''} ${hasTrend ? 'trending' : ''} ${isPoliceAlert ? 'heat-warn' : ''} ${isDangerAlert ? 'heat-danger' : ''} ${isDeliveryRainSurge ? 'rain-hot' : ''} ${!isOpenNow ? 'closed-night' : ''}`}
-                  style={{ left: `${loc.x}%`, top: `${loc.y}%` }}
+                  style={{ left: `${locProjX}%`, top: `${locProjY}%` }}
                   onMouseEnter={() => {
                     setHoveredLocId(loc.id);
                     pixelAudio.play('hover');
@@ -1298,11 +1308,13 @@ export const CityMap: React.FC<CityMapProps> = ({
               );
             })}
 
-            {nearby && !openNpcId && state.phase !== 'event' && (
+            {nearby && !openNpcId && state.phase !== 'event' && (() => {
+              const [nearX, nearY] = projectWorldPoint(nearby.x, nearby.y);
+              return (
               <button
                 type="button"
                 className="rpg-e-bubble"
-                style={{ left: `${nearby.x}%`, top: `${nearby.y}%` }}
+                style={{ left: `${nearX}%`, top: `${nearY}%` }}
                 onClick={(e) => {
                   e.stopPropagation();
                   triggerNearbyInteraction(nearby);
@@ -1311,7 +1323,8 @@ export const CityMap: React.FC<CityMapProps> = ({
                 <span className="e-key-cap">E</span>
                 <span>{nearby.prompt.replace(/^按\s*E\s*/, '')}</span>
               </button>
-            )}
+              );
+            })()}
           </div>
         </div>
 
