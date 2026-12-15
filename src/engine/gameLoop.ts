@@ -159,6 +159,7 @@ export function createNewGame(
       reputation: origin.reputationStart,
       heat: 0,
     },
+    legalReputation: 15,
     stressState: { ...DEFAULT_STRESS_HEALTH_STATE },
     careerState: {
       ...DEFAULT_CAREER_STATE,

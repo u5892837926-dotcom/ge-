@@ -15,6 +15,7 @@ import { getCareerState } from '../engine/careerEngine';
 import { clamp, formatMoney, getAgeAndQuarter } from '../engine/formatters';
 import { getRngFromState } from '../engine/gameLoop';
 import { executeInteriorLeisure } from '../engine/interiorEngine';
+import type { MinigameLaunchSpec } from '../engine/minigameEngine';
 import {
   buildAdjacency,
   createAmbientTraffic,
@@ -101,6 +102,7 @@ interface CityMapProps {
   onToggleLogsDrawer?: () => void;
   onUpdateGameState?: (next: GameState, toastMsg?: string) => void;
   onOpenBankModal?: () => void;
+  onLaunchMinigame?: (spec: MinigameLaunchSpec) => void;
   focusLocationRequest?: { locationId: string; mapId: MapId; seq: number } | null;
 }
 
@@ -176,6 +178,7 @@ export const CityMap: React.FC<CityMapProps> = ({
   onToggleLogsDrawer,
   onUpdateGameState,
   onOpenBankModal,
+  onLaunchMinigame,
   focusLocationRequest,
 }) => {
   const effectiveEnergyMax = getEffectiveEnergyMax(state, config);
@@ -1070,6 +1073,16 @@ export const CityMap: React.FC<CityMapProps> = ({
   const handleRunWorkHotspot = useCallback(
     (hotspot: InteriorHotspotDef) => {
       const targetLocId = enteredLocId ?? currentLocation?.id ?? 'urban_village';
+      if (hotspot.minigameId && onLaunchMinigame) {
+        onLaunchMinigame({
+          minigameId: hotspot.minigameId,
+          locationId: targetLocId,
+          careerId: hotspot.careerId,
+          partTimeId: hotspot.partTimeId,
+          deliveryZone: hotspot.deliveryZone,
+        });
+        return;
+      }
       if (hotspot.partTimeId) {
         onPerformPartTime(hotspot.partTimeId);
         return;
@@ -1090,7 +1103,16 @@ export const CityMap: React.FC<CityMapProps> = ({
         onSellCategories('waste');
       }
     },
-    [enteredLocId, currentLocation, onPerformPartTime, onThiefWork, onSecurityWork, onDeliveryWork, onSellCategories],
+    [
+      enteredLocId,
+      currentLocation,
+      onLaunchMinigame,
+      onPerformPartTime,
+      onThiefWork,
+      onSecurityWork,
+      onDeliveryWork,
+      onSellCategories,
+    ],
   );
 
   const phaseIndex =
@@ -1184,6 +1206,7 @@ export const CityMap: React.FC<CityMapProps> = ({
             location={enteredLocation}
             state={state}
             config={config}
+            isModalOpen={!isMapActive || Boolean(openedLocation)}
             onExit={() => handleExitInterior(enteredLocation)}
             onOpenTerminalPanel={() =>
               setOpenLocId((prev) => (prev === enteredLocation.id ? null : enteredLocation.id))
@@ -1491,6 +1514,7 @@ export const CityMap: React.FC<CityMapProps> = ({
               onDeliveryWork={onDeliveryWork}
               onSellCategories={onSellCategories}
               onBuyItem={onBuyItem}
+              onLaunchMinigame={onLaunchMinigame}
             />
           </div>
         )}

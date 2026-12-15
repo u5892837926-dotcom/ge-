@@ -63,7 +63,7 @@ export function getCareerState(state: GameState): CareerState {
   };
 }
 
-function addCareerXp(cs: CareerState, careerId: CareerId, xpGain: number): CareerState {
+export function addCareerXp(cs: CareerState, careerId: CareerId, xpGain: number): CareerState {
   const cur = cs.careers[careerId];
   let xp = cur.xp + xpGain;
   let level = cur.level;

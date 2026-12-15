@@ -28,9 +28,24 @@ import {
   executeDeliveryWork,
   executeSecurityPatrol,
   executeThiefAction,
+  getCareerState,
   switchActiveCareer,
   unlockCareer,
 } from './engine/careerEngine';
+import {
+  createConfrontationSession,
+  finalizeConfrontationOutcome,
+  type ConfrontationSession,
+} from './engine/confrontationEngine';
+import {
+  getCareerStageInfo,
+  getLegalReputation,
+  getLegalReputationTier,
+  settleMinigameOutcome,
+  validateMinigameLaunch,
+  type MinigameLaunchSpec,
+  type MinigameSettlementReport,
+} from './engine/minigameEngine';
 import {
   bankDeposit,
   bankRepayDebt,
@@ -82,6 +97,8 @@ import { SaveSlotsModal } from './components/SaveSlotsModal';
 import { EndingScreen } from './components/EndingScreen';
 import { SettlementOverlay } from './components/SettlementOverlay';
 import { CharacterProfilePage, type ProfileTab } from './components/CharacterProfilePage';
+import { MinigameOverlay } from './components/MinigameOverlay';
+import { ConfrontationModal } from './components/ConfrontationModal';
 import { ProtagonistSprite } from './components/MapIcons';
 import { resolvePortraitSrc } from './components/PixelArtBox';
 
@@ -150,6 +167,11 @@ export function App() {
   const [hudPopups, setHudPopups] = useState<Array<{ id: number; delta: number }>>([]);
   const [trophyToast, setTrophyToast] = useState<MilestoneDef | null>(null);
   const [dismissedSettlementTurn, setDismissedSettlementTurn] = useState<number | null>(null);
+  const [activeMinigame, setActiveMinigame] = useState<{
+    spec: MinigameLaunchSpec;
+    report: MinigameSettlementReport | null;
+  } | null>(null);
+  const [activeConfrontation, setActiveConfrontation] = useState<ConfrontationSession | null>(null);
   const [ambientZone, setAmbientZone] = useState<AmbientZone>('traffic');
   const [tipIndex, setTipIndex] = useState(0);
 
@@ -251,7 +273,7 @@ export function App() {
   // 快捷键 B / I 打开档案-背包；C 切换人物档案
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (screen !== 'playing' || !gameState) return;
+      if (screen !== 'playing' || !gameState || activeMinigame || activeConfrontation) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       if (e.key === 'b' || e.key === 'B' || e.key === 'i' || e.key === 'I') {
         pixelAudio.play('click');
@@ -273,7 +295,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [screen, gameState, playingView, profileTab]);
+  }, [screen, gameState, playingView, profileTab, activeMinigame, activeConfrontation]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -406,6 +428,8 @@ export function App() {
     }
     const fresh = createNewGame(config, originId, talentIds, chosenDifficulty);
     setDismissedSettlementTurn(null);
+    setActiveMinigame(null);
+    setActiveConfrontation(null);
     setPlayingView('map');
     setShowLogsDrawer(false);
     updateState(fresh, '新人生已开启，已自动存档');
@@ -421,6 +445,8 @@ export function App() {
         ids: new Set(evaluateUnlockedMilestones(loaded).map((m) => m.id)),
       };
       setDismissedSettlementTurn(loaded.phase === 'summary' ? loaded.turn : null);
+      setActiveMinigame(null);
+      setActiveConfrontation(null);
       setGameState(loaded);
       setPlayingView('map');
       setShowLogsDrawer(false);
@@ -448,6 +474,8 @@ export function App() {
     }
     setPlayingView('map');
     setShowLogsDrawer(false);
+    setActiveMinigame(null);
+    setActiveConfrontation(null);
     setScreen('title');
   };
 
@@ -462,6 +490,8 @@ export function App() {
   const hudAge = gameState ? getAgeAndQuarter(gameState.turn, gameState.maxTurns) : null;
   const hudStressStage = gameState ? getEffectiveStressModifiers(gameState, config) : null;
   const hudHeatTier = gameState ? getHeatTier(gameState.stats.heat) : null;
+  const hudLegalRep = gameState ? getLegalReputation(gameState) : 15;
+  const hudLegalRepTier = getLegalReputationTier(hudLegalRep);
   const hudOrigin = gameState ? config.origins.find((o) => o.id === gameState.originId) : null;
   const hudWealth = gameState ? getWealthStage(gameState) : null;
   const hudPortraitKey =
@@ -550,6 +580,13 @@ export function App() {
               </strong>
             </div>
 
+            <div className="hud-stat-chip" title={hudLegalRepTier.hint}>
+              <span className="hud-chip-label">⭐ 口碑</span>
+              <strong style={{ fontSize: 11, color: hudLegalRepTier.color }}>
+                {hudLegalRep}·{hudLegalRepTier.label}
+              </strong>
+            </div>
+
             <div className="hud-stat-chip" title={hudHeatTier.hint}>
               <span className="hud-chip-label">🚨 热度</span>
               <strong
@@ -631,7 +668,7 @@ export function App() {
                 state={gameState}
                 config={config}
                 animationSpeed={settings.animationSpeed}
-                isMapActive={playingView === 'map'}
+                isMapActive={playingView === 'map' && !activeMinigame && !activeConfrontation}
                 focusLocationRequest={focusLocationReq}
                 onSwitchMap={(mapId: MapId) => {
                   setGameState(switchActiveMap(gameState, mapId));
@@ -717,6 +754,16 @@ export function App() {
                     opts,
                   );
                   updateState(res.state, res.message);
+                  if (res.confrontationContext && res.state.phase !== 'ended') {
+                    setActiveConfrontation(
+                      createConfrontationSession(
+                        res.state,
+                        config,
+                        res.confrontationContext,
+                        getRngFromState(res.state),
+                      ),
+                    );
+                  }
                 }}
                 onPerformPartTime={(jobId: string) => {
                   const res = performPartTimeJob(
@@ -830,6 +877,15 @@ export function App() {
                 onOpenBankModal={() => {
                   setProfileTab('overview');
                   setPlayingView('profile');
+                }}
+                onLaunchMinigame={(spec) => {
+                  const chk = validateMinigameLaunch(gameState, config, spec);
+                  if (!chk.ok) {
+                    showToast(chk.reason ?? '条件不足');
+                    return;
+                  }
+                  pixelAudio.play('click');
+                  setActiveMinigame({ spec, report: null });
                 }}
                 onStepClock={() => {
                   setGameState((prev) =>
@@ -971,6 +1027,64 @@ export function App() {
               config={config}
               onRestart={() => setScreen('character_create')}
               onBackToTitle={() => void handleReturnToTitle()}
+            />
+          )}
+
+          {activeMinigame && (
+            <MinigameOverlay
+              launch={activeMinigame.spec}
+              speedMultiplier={
+                activeMinigame.spec.careerId
+                  ? getCareerStageInfo(
+                      getCareerState(gameState).careers[activeMinigame.spec.careerId],
+                    ).speedBonus
+                  : 1
+              }
+              report={activeMinigame.report}
+              onCompletePlay={(outcome) => {
+                const settled = settleMinigameOutcome(
+                  gameState,
+                  config,
+                  activeMinigame.spec,
+                  outcome,
+                  getRngFromState(gameState),
+                );
+                updateState(settled.state, settled.message);
+                if (settled.confrontationTrigger) {
+                  setActiveMinigame(null);
+                  setActiveConfrontation(
+                    createConfrontationSession(
+                      settled.state,
+                      config,
+                      settled.confrontationTrigger,
+                      getRngFromState(settled.state),
+                    ),
+                  );
+                } else {
+                  setActiveMinigame({ ...activeMinigame, report: settled.report });
+                }
+              }}
+              onCloseReport={() => setActiveMinigame(null)}
+            />
+          )}
+
+          {activeConfrontation && (
+            <ConfrontationModal
+              session={activeConfrontation}
+              state={gameState}
+              config={config}
+              onSpendCash={(amt) => {
+                updateState({
+                  ...gameState,
+                  cash: Math.max(0, gameState.cash - amt),
+                });
+              }}
+              onUpdateSession={(nextSession) => setActiveConfrontation(nextSession)}
+              onFinalize={(finalSession) => {
+                const fin = finalizeConfrontationOutcome(gameState, config, finalSession);
+                updateState(fin.state, fin.message);
+                setActiveConfrontation(null);
+              }}
             />
           )}
         </div>

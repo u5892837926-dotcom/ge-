@@ -23,6 +23,11 @@ export interface ActionExecutionResult {
   ok: boolean;
   message: string;
   state: GameState;
+  confrontationContext?: {
+    contextKind: 'vice_raid';
+    locationId: string;
+    baseSuspicion: number;
+  };
 }
 
 export interface ActionExtraOptions {
@@ -415,11 +420,14 @@ export function performQuarterlyAction(
       const notes: string[] = [`压力 -${d.specialStressDrop + extraDrop}`, `热度 +${d.specialHeatDelta}`];
 
       // 1. 扫黄风波
+      let confrontationContext: ActionExecutionResult['confrontationContext'];
       if (rng.next() < d.specialRaidChance) {
-        next.cash -= d.specialRaidFine;
-        next.stats.reputation = clamp(next.stats.reputation - 8, -100, 100);
-        next.stats.heat = clamp(next.stats.heat + 10, 0, 100);
-        notes.push(`遇上突击临检扫黄（罚款 ${formatMoney(d.specialRaidFine)}，声望与热度受创）`);
+        confrontationContext = {
+          contextKind: 'vice_raid',
+          locationId: 'club',
+          baseSuspicion: clamp(42 + Math.round(next.stats.heat * 0.45), 38, 86),
+        };
+        notes.push('警灯闪烁突击临检！你被片警拦在包厢走廊盘问！');
       }
 
       // 2. 艾滋极端风险判定
@@ -465,7 +473,7 @@ export function performQuarterlyAction(
         'risk',
         `体验会所高价特殊减压项目${withProtection ? '（已加钱做安全防护）' : ''}，消费 ${formatMoney(preview.cost)}：${notes.join('；')}。`,
       );
-      return { ok: true, message: notes.join('；'), state: next };
+      return { ok: true, message: notes.join('；'), state: next, confrontationContext };
     }
 
     case 'hospital_therapy': {

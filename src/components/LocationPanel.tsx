@@ -12,6 +12,12 @@ import { canStartRoute } from '../engine/businessEngine';
 import { getCareerState } from '../engine/careerEngine';
 import { formatMoney } from '../engine/formatters';
 import { getInventoryState, hasInventoryItem } from '../engine/inventoryEngine';
+import {
+  getCareerStageInfo,
+  getLegalReputation,
+  getLegalReputationTier,
+  type MinigameLaunchSpec,
+} from '../engine/minigameEngine';
 import { getNpcDialogueState } from '../engine/npcEngine';
 import {
   calculatePartTimePay,
@@ -56,6 +62,7 @@ interface LocationPanelProps {
   onDeliveryWork: (targetZone: 'low_residence' | 'upscale_residence') => void;
   onSellCategories: (mode: 'fence' | 'waste') => void;
   onBuyItem: (itemId: string) => void;
+  onLaunchMinigame?: (spec: MinigameLaunchSpec) => void;
 }
 
 const ACTION_META: Record<
@@ -177,6 +184,7 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
   onDeliveryWork,
   onSellCategories,
   onBuyItem,
+  onLaunchMinigame,
 }) => {
   const [selectedSkill, setSelectedSkill] = useState<SkillKey>(
     config.skills[0]?.id ?? 'eloquence',
@@ -193,6 +201,8 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
   const sh = getStressHealthState(state);
   const cs = getCareerState(state);
   const inv = getInventoryState(state);
+  const legalRep = getLegalReputation(state);
+  const legalRepTier = getLegalReputationTier(legalRep);
 
   const mapLocsSameSide = config.locations.filter((l) => l.mapId === location.mapId);
   const scheduledNpcIdsHere = config.npcs
@@ -287,12 +297,16 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
         {/* 1. 本地职业岗位（解锁 / 激活切换 / 专属玩法） */}
         {localCareers.length > 0 && (
           <section className="loc-section">
-            <div className="loc-section-title">
+            <div className="loc-section-title" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
               <span>🪪 职业身份与执勤（当前激活：{cs.activeCareer ? config.careers.find((c) => c.id === cs.activeCareer)?.name : '无'}）</span>
+              <span className="tag cyan" title={legalRepTier.hint}>
+                ⭐ 行业口碑 {legalRep} · {legalRepTier.label}
+              </span>
             </div>
             <div className="loc-action-grid">
               {localCareers.map((car) => {
                 const prog = cs.careers[car.id];
+                const stageInfo = getCareerStageInfo(prog);
                 const isActive = cs.activeCareer === car.id;
                 const canUnlockHere = car.unlockLocations.includes(location.id);
                 const canWorkHere = car.workLocations.includes(location.id);
@@ -301,7 +315,7 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
                   <div key={car.id} className="pixel-card" style={{ borderColor: isActive ? 'var(--neon-amber)' : undefined, display: 'flex', flexDirection: 'column', gap: 6 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                       <strong style={{ fontSize: 12, color: 'var(--neon-amber)' }}>
-                        {car.name} {prog.unlocked ? `Lv.${prog.level}` : ''}
+                        {car.name} {prog.unlocked ? `Lv.${prog.level}（${stageInfo.label}）` : ''}
                       </strong>
                       <span className={`tag ${isActive ? 'legal' : ''}`}>
                         {isActive ? '激活中' : prog.unlocked ? '已解锁' : '未解锁'}
@@ -351,9 +365,17 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
                         <button
                           className="pixel-btn danger"
                           disabled={!canDoQuarterOps || state.stats.energy < 1}
-                          onClick={() => onThiefWork(location.id)}
+                          onClick={() =>
+                            onLaunchMinigame
+                              ? onLaunchMinigame({
+                                  minigameId: 'thief',
+                                  locationId: location.id,
+                                  careerId: 'thief',
+                                })
+                              : onThiefWork(location.id)
+                          }
                         >
-                          🥷 潜行摸金 (1 AP · 物品进背包)
+                          🥷 指尖潜行摸金 (1 AP · 物品进背包)
                         </button>
                       </div>
                     )}
@@ -362,9 +384,17 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
                       <button
                         className="pixel-btn primary"
                         disabled={!canDoQuarterOps || state.stats.energy < 1}
-                        onClick={() => onSecurityWork(location.id)}
+                        onClick={() =>
+                          onLaunchMinigame
+                            ? onLaunchMinigame({
+                                minigameId: 'security',
+                                locationId: location.id,
+                                careerId: 'security',
+                              })
+                            : onSecurityWork(location.id)
+                        }
                       >
-                        🛡️ 站岗巡逻领薪 (1 AP)
+                        📹 监控锁定执勤 (1 AP · 领薪)
                       </button>
                     )}
 
@@ -373,23 +403,58 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
                         <button
                           className="pixel-btn primary"
                           disabled={!canDoQuarterOps || state.stats.energy < 1}
-                          onClick={() => onDeliveryWork('low_residence')}
+                          onClick={() =>
+                            onLaunchMinigame
+                              ? onLaunchMinigame({
+                                  minigameId: 'delivery',
+                                  locationId: location.id,
+                                  careerId: 'delivery',
+                                  deliveryZone: 'low_residence',
+                                })
+                              : onDeliveryWork('low_residence')
+                          }
                         >
-                          🛵 送低档区走量单 (1 AP)
+                          🛵 低档区走量跑单 (1 AP)
                         </button>
                         <button
                           className="pixel-btn auto"
                           disabled={!canDoQuarterOps || state.stats.energy < 1}
-                          onClick={() => onDeliveryWork('upscale_residence')}
+                          onClick={() =>
+                            onLaunchMinigame
+                              ? onLaunchMinigame({
+                                  minigameId: 'delivery',
+                                  locationId: location.id,
+                                  careerId: 'delivery',
+                                  deliveryZone: 'upscale_residence',
+                                })
+                              : onDeliveryWork('upscale_residence')
+                          }
                         >
-                          🛵 送高档区高价单 (1 AP)
+                          🛵 高档区高价单 (1 AP)
                         </button>
                       </div>
                     )}
 
                     {isActive && car.id === 'cleaner' && (
-                      <div style={{ fontSize: 11, color: 'var(--neon-green)' }}>
-                        ✓ 已激活：两张地图街道上的「垃圾点」已为你显形！请直接在地图上点击捡垃圾并带来垃圾场变现。
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                        <div style={{ fontSize: 11, color: 'var(--neon-green)' }}>
+                          ✓ 街道「垃圾点」已为你显形！除捡垃圾外也可接保洁擦污考核：
+                        </div>
+                        <button
+                          className="pixel-btn primary"
+                          disabled={!canDoQuarterOps || state.stats.energy < 1}
+                          onClick={() =>
+                            onLaunchMinigame
+                              ? onLaunchMinigame({
+                                  minigameId: 'cleaner',
+                                  locationId: location.id,
+                                  careerId: 'cleaner',
+                                })
+                              : onSellCategories('waste')
+                          }
+                        >
+                          🧹 街区擦污连击上工 (1 AP)
+                        </button>
                       </div>
                     )}
                   </div>
@@ -618,9 +683,27 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
                       className="pixel-btn primary"
                       disabled={!canDoQuarterOps || !check.ok}
                       title={check.reason}
-                      onClick={() => onPerformPartTime(job.id)}
+                      onClick={() => {
+                        if (onLaunchMinigame) {
+                          const ptMap: Record<string, MinigameLaunchSpec['minigameId']> = {
+                            bartender: 'bartender',
+                            club_bouncer: 'club_bouncer',
+                            delivery_rider: 'delivery',
+                            home_tutor: 'home_tutor',
+                            night_driver: 'night_driver',
+                            night_helper: 'night_helper',
+                          };
+                          onLaunchMinigame({
+                            minigameId: ptMap[job.id] ?? 'night_helper',
+                            locationId: location.id,
+                            partTimeId: job.id,
+                          });
+                        } else {
+                          onPerformPartTime(job.id);
+                        }
+                      }}
                     >
-                      {check.ok ? `接这单兼职 (${job.energyCost} AP)` : check.reason}
+                      {check.ok ? `开始兼职挑战 (${job.energyCost} AP)` : check.reason}
                     </button>
                   </div>
                 );

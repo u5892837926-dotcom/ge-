@@ -2913,3 +2913,441 @@
   background: #131a2f;
   border: 2px solid #2c3858;
 }
+
+/* ======================== 9 Career Minigames + Confrontation System (v6 Step 3) ======================== */
+.minigame-backdrop,
+.confront-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  background: rgba(4, 6, 14, 0.84);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.minigame-modal,
+.confront-modal {
+  width: min(760px, 95vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: linear-gradient(180deg, #151c32 0%, #0b0f1e 100%);
+  border: 3px solid #fbbf24;
+  box-shadow: 0 0 0 2px #04060c, 8px 8px 0 #04060c;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.minigame-header,
+.confront-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.minigame-arena {
+  position: relative;
+  min-height: 295px;
+  background: #090d1a;
+  border: 2px solid #2a3758;
+  padding: 40px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.minigame-float-tip {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  background: rgba(16, 22, 40, 0.96);
+  border: 2px solid #38bdf8;
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 700;
+  z-index: 5;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.minigame-panel-center {
+  margin: auto 0;
+  text-align: center;
+}
+
+.minigame-controls-foot {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  text-align: center;
+  border-top: 1px dashed #29354f;
+  padding-top: 8px;
+}
+
+.thief-npc-status {
+  display: inline-block;
+  padding: 14px 24px;
+  border: 2px solid #475569;
+  background: #131b31;
+}
+
+.thief-npc-status.warning {
+  border-color: #fbbf24;
+  background: rgba(251, 191, 36, 0.16);
+}
+
+.thief-npc-status.looking {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.24);
+}
+
+.security-cctv-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.security-cctv-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cctv-cell {
+  padding: 14px 8px;
+  background: #10172b;
+  border: 2px solid #334155;
+  color: #cbd5e1;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.cctv-cell.selected {
+  border-color: #38bdf8;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+}
+
+.cctv-cell.alert {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.18);
+  color: #fecaca;
+}
+
+.delivery-race-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.delivery-canvas {
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  border: 2px solid #2ae8dc;
+  background: #0f172a;
+}
+
+.cleaner-floor-board {
+  position: relative;
+  height: 220px;
+  background: repeating-linear-gradient(90deg, #141b2f 0 36px, #19223a 36px 72px);
+  border: 2px dashed #4ade80;
+}
+
+.cleaner-spot-btn {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 44px;
+  height: 44px;
+  font-size: 24px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 2px solid #fbbf24;
+  cursor: pointer;
+}
+
+.cleaner-spot-btn:hover {
+  transform: translate(-50%, -50%) scale(1.12);
+}
+
+.rhythm-order-row,
+.rhythm-btn-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.rhythm-step-badge {
+  padding: 5px 10px;
+  background: #141c33;
+  border: 2px solid #334155;
+  font-size: 12px;
+}
+
+.rhythm-step-badge.active {
+  border-color: #fbbf24;
+  color: #fef08a;
+}
+
+.rhythm-step-badge.done {
+  border-color: #4ade80;
+  color: #4ade80;
+  opacity: 0.7;
+}
+
+.rhythm-gauge-track,
+.driver-balance-track {
+  position: relative;
+  width: min(460px, 92%);
+  height: 24px;
+  margin: 8px auto 0;
+  background: #0f172a;
+  border: 2px solid #475569;
+}
+
+.rhythm-green-zone,
+.driver-safe-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 36%;
+  width: 28%;
+  background: rgba(74, 222, 128, 0.28);
+  border-left: 2px solid #4ade80;
+  border-right: 2px solid #4ade80;
+}
+
+.rhythm-needle,
+.driver-bubble {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 10px;
+  transform: translateX(-50%);
+  background: #fbbf24;
+  border: 2px solid #ffffff;
+}
+
+.bouncer-stage {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 12px;
+}
+
+.bouncer-threat-badge {
+  padding: 16px 20px;
+  border: 2px solid #334155;
+  background: #141c33;
+  font-size: 13px;
+}
+
+.bouncer-threat-badge.active {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.22);
+  color: #fecaca;
+}
+
+.tutor-options-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.minigame-report-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 18px 12px;
+  text-align: center;
+}
+
+.minigame-grade-badge {
+  width: 68px;
+  height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 36px;
+  font-weight: 900;
+  margin-bottom: 10px;
+  border: 3px solid #fbbf24;
+  box-shadow: 4px 4px 0 #04060c;
+}
+
+.minigame-grade-badge.grade-S {
+  background: linear-gradient(135deg, #f59e0b, #ef4444);
+  color: #fef08a;
+}
+
+.minigame-grade-badge.grade-A {
+  background: #0284c7;
+  color: #e0f2fe;
+}
+
+.minigame-grade-badge.grade-B {
+  background: #15803d;
+  color: #dcfce7;
+}
+
+.minigame-grade-badge.grade-C {
+  background: #475569;
+  color: #cbd5e1;
+}
+
+.minigame-report-stats {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* Confrontation Modal */
+.confront-bars-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.confront-meter-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.confront-speaker-row {
+  display: flex;
+  gap: 14px;
+  padding: 12px;
+  background: #10162b;
+  border: 2px solid #2b385a;
+  align-items: center;
+}
+
+.confront-portrait-frame {
+  width: 92px;
+  height: 92px;
+  flex-shrink: 0;
+  border: 2px solid #fbbf24;
+  background: #060913;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.confront-portrait-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+}
+
+.confront-speech-box {
+  flex: 1;
+}
+
+.confront-npc-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.confront-quote {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  color: #f8fafc;
+  line-height: 1.5;
+}
+
+.confront-note {
+  font-size: 11.5px;
+  color: var(--neon-cyan);
+}
+
+.confront-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.confront-choice-btn {
+  text-align: left;
+  padding: 10px 12px;
+  background: #151e38;
+  border: 2px solid #334155;
+  color: #f8fafc;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.confront-choice-btn:hover:not(:disabled) {
+  border-color: #fbbf24;
+  background: #1e294a;
+}
+
+.confront-choice-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.confront-choice-btn.special {
+  border-color: #c084fc;
+  background: rgba(192, 132, 252, 0.14);
+}
+
+.confront-choice-btn.risky {
+  border-color: #f59e0b;
+}
+
+.confront-choice-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  align-items: center;
+}
+
+.confront-tag {
+  font-weight: 800;
+  color: #fef08a;
+  font-size: 12px;
+}
+
+.confront-hint {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.confront-choice-label {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.confront-outcome-card {
+  padding: 14px;
+  text-align: center;
+  border: 2px solid #4ade80;
+  background: rgba(21, 128, 61, 0.16);
+}
+
+.confront-outcome-card.busted {
+  border-color: #ef4444;
+  background: rgba(185, 28, 28, 0.2);
+}

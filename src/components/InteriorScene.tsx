@@ -33,6 +33,7 @@ interface InteriorSceneProps {
   location: LocationDef;
   state: GameState;
   config: GameConfigBundle;
+  isModalOpen?: boolean;
   onExit: () => void;
   onOpenTerminalPanel: () => void;
   onOpenBank: () => void;
@@ -52,6 +53,7 @@ export const InteriorScene: React.FC<InteriorSceneProps> = ({
   location,
   state,
   config,
+  isModalOpen = false,
   onExit,
   onOpenTerminalPanel,
   onOpenBank,
@@ -234,6 +236,10 @@ export const InteriorScene: React.FC<InteriorSceneProps> = ({
 
   // Keyboard listener (WASD / Arrows / E / Esc)
   useEffect(() => {
+    if (isModalOpen) {
+      keysRef.current.clear();
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
@@ -281,7 +287,7 @@ export const InteriorScene: React.FC<InteriorSceneProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [interior, indoorNpcs, openNpcId, showShopModal, surpriseEvent, activateHotspot, onExit]);
+  }, [isModalOpen, interior, indoorNpcs, openNpcId, showShopModal, surpriseEvent, activateHotspot, onExit]);
 
   // 60fps Room Loop
   useEffect(() => {

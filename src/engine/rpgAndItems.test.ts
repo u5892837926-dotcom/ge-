@@ -6,6 +6,20 @@ import { performQuarterlyAction } from './actionEngine';
 import { settleBusinessesForQuarter, startBusinessRoute } from './businessEngine';
 import { checkChoiceRequirement, getChoiceSuccessRate, resolveEventChoice } from './eventEngine';
 import { createNewGame } from './gameLoop';
+import { unlockCareer } from './careerEngine';
+import {
+  applyConfrontationChoice,
+  createConfrontationSession,
+  finalizeConfrontationOutcome,
+} from './confrontationEngine';
+import {
+  getCareerStageInfo,
+  getLegalReputation,
+  getLegalReputationTier,
+  MINIGAME_META,
+  settleMinigameOutcome,
+  validateMinigameLaunch,
+} from './minigameEngine';
 import {
   executeInteriorLeisure,
   findInteriorPath,
@@ -455,5 +469,86 @@ describe('v5 Merged 16 Origins, 43 Item Effects & Step 3 RPG World Mechanics', (
         pickWeighted: (x) => x[0] ?? null,
       }),
     ).toBeNull();
+  });
+
+  it('v6 Step 3 九大职业小游戏结算、跳过B档保底、口碑与三阶成长及多轮被抓对峙正确', () => {
+    // 1. All 9 minigame metadata entries exist
+    expect(Object.keys(MINIGAME_META)).toHaveLength(9);
+
+    let g = createNewGame(config, 'urban_village_youth', ['number_sense'], 'normal', 8888);
+    expect(getLegalReputation(g)).toBe(15);
+    expect(getLegalReputationTier(70).label).toBe('金牌口碑');
+
+    // 2. 3-stage career progression scaling
+    expect(getCareerStageInfo({ unlocked: true, level: 1, xp: 0 }).label).toBe('初级');
+    expect(getCareerStageInfo({ unlocked: true, level: 3, xp: 0 }).label).toBe('中级');
+    expect(getCareerStageInfo({ unlocked: true, level: 5, xp: 0 }).label).toBe('高级');
+
+    // 3. Part-time minigame: skill gate check + S-grade vs Skip(B-grade) vs C-grade
+    const bartenderSpec = { minigameId: 'bartender' as const, locationId: 'bar', partTimeId: 'bartender' };
+    expect(validateMinigameLaunch(g, config, bartenderSpec).ok).toBe(false);
+    g = { ...g, skills: { ...g.skills, craft: 1 } };
+    expect(validateMinigameLaunch(g, config, bartenderSpec).ok).toBe(true);
+
+    const bartSkip = settleMinigameOutcome(g, config, bartenderSpec, { score: 0, skipped: true }, createRng(1));
+    expect(bartSkip.report.grade).toBe('B');
+    expect(bartSkip.state.cash).toBeGreaterThan(g.cash);
+
+    const bartS = settleMinigameOutcome(g, config, bartenderSpec, { score: 92 }, createRng(1));
+    expect(bartS.report.grade).toBe('S');
+    expect(bartS.report.cashDelta).toBeGreaterThan(bartSkip.report.cashDelta);
+    expect(getLegalReputation(bartS.state)).toBeGreaterThan(getLegalReputation(g));
+
+    // 4. Legal career delivery Near-Miss & Security
+    const secUnlock = unlockCareer(g, config, 'security', 'low_residence');
+    expect(secUnlock.ok).toBe(true);
+    g = secUnlock.state;
+    const secSpec = { minigameId: 'security' as const, locationId: 'low_residence', careerId: 'security' as const };
+    const secFail = settleMinigameOutcome(g, config, secSpec, { score: 15 }, createRng(2));
+    expect(secFail.report.grade).toBe('C');
+    expect(secFail.report.heatDelta).toBe(0); // legal failure lowers pay/rep & raises stress, NOT heat
+
+    // 5. Thief caught triggers ConfrontationModal session
+    const thiefCaught = settleMinigameOutcome(
+      g,
+      config,
+      { minigameId: 'thief', locationId: 'commercial_street', careerId: 'thief' },
+      { score: 25, caught: true },
+      createRng(3),
+    );
+    expect(thiefCaught.confrontationTrigger).toBeDefined();
+
+    // 6. Confrontation dual bars, bribe backfire vs high-stress depression cert, and finalization
+    const stressed = { ...thiefCaught.state, stats: { ...thiefCaught.state.stats, stress: 58, heat: 30 } };
+    const sessionCop = createConfrontationSession(
+      stressed,
+      config,
+      { contextKind: 'vice_raid', locationId: 'club', baseSuspicion: 45 },
+      createRng(9),
+    );
+    expect(sessionCop.opponentNpc.id).toBe('district_cop');
+    expect(sessionCop.choices.some((c) => c.tacticId === 'depression_cert')).toBe(true);
+
+    // Police bribery high backfire increases suspicion
+    const bribeRes = applyConfrontationChoice(sessionCop, 'bribe', stressed, config, {
+      next: () => 0.1,
+      range: (a) => a,
+      int: (a) => a,
+      pickWeighted: (x) => x[0] ?? null,
+    });
+    expect(bribeRes.session.suspicion).toBeGreaterThan(sessionCop.suspicion);
+
+    // High-stress depression cert swings toward escape
+    const certRes = applyConfrontationChoice(sessionCop, 'depression_cert', stressed, config, createRng(9));
+    expect(certRes.session.escapeProgress).toBeGreaterThan(sessionCop.escapeProgress);
+    expect(certRes.session.suspicion).toBeLessThan(sessionCop.suspicion);
+
+    const finBusted = finalizeConfrontationOutcome(
+      stressed,
+      config,
+      { ...sessionCop, status: 'busted' },
+    );
+    expect(finBusted.state.stats.energy).toBe(0);
+    expect(finBusted.state.stats.heat).toBeGreaterThan(stressed.stats.heat);
   });
 });

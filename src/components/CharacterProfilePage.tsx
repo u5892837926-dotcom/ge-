@@ -19,6 +19,11 @@ import {
   getUsedInventorySlots,
 } from '../engine/inventoryEngine';
 import {
+  getCareerStageInfo,
+  getLegalReputation,
+  getLegalReputationTier,
+} from '../engine/minigameEngine';
+import {
   getEffectiveEnergyMax,
   getEffectiveStressModifiers,
   getStressHealthState,
@@ -119,6 +124,9 @@ export const CharacterProfilePage: React.FC<CharacterProfilePageProps> = ({
     ? config.careers.find((c) => c.id === cs.activeCareer)
     : null;
   const activeCareerProg = cs.activeCareer ? cs.careers[cs.activeCareer] : null;
+  const activeCareerStage = activeCareerProg ? getCareerStageInfo(activeCareerProg) : null;
+  const legalRep = getLegalReputation(state);
+  const legalRepTier = getLegalReputationTier(legalRep);
   const effectiveEnergyMax = getEffectiveEnergyMax(state, config);
   const valuation = getBusinessTotalValuation(state);
   const netWorth = getNetWorth(state);
@@ -393,9 +401,17 @@ export const CharacterProfilePage: React.FC<CharacterProfilePageProps> = ({
 
               <div className="stat-grid">
                 <div className="stat-cell">
-                  <div className="stat-label">激活职业</div>
+                  <div className="stat-label">激活职业与阶段</div>
                   <div className="stat-val" style={{ fontSize: 13, color: 'var(--neon-amber)' }}>
-                    {activeCareerDef ? `${activeCareerDef.name} Lv.${activeCareerProg?.level ?? 1}` : '自由人 / 未激活'}
+                    {activeCareerDef
+                      ? `${activeCareerDef.name} Lv.${activeCareerProg?.level ?? 1}（${activeCareerStage?.label}）`
+                      : '自由人 / 未激活'}
+                  </div>
+                </div>
+                <div className="stat-cell" title={legalRepTier.hint}>
+                  <div className="stat-label">行业口碑（正道单价加成）</div>
+                  <div className="stat-val" style={{ fontSize: 13, color: legalRepTier.color }}>
+                    ⭐ {legalRep} · {legalRepTier.label} (×{legalRepTier.payMultiplier.toFixed(2)})
                   </div>
                 </div>
                 <div className="stat-cell">
