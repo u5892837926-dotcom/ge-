@@ -274,6 +274,10 @@ export type ItemCategory =
   | 'core'
   | 'consumable'
   | 'career_gear'
+  | 'equipment'
+  | 'tool'
+  | 'document'
+  | 'gift'
   | 'loot'
   | 'trash'
   | 'valuable';
@@ -285,6 +289,16 @@ export interface ItemEffect {
   capacityBonus?: number;
   addictive?: boolean;
   openApp?: 'wallet' | 'phone' | 'bank';
+  /** 装备/工具类：持有或装备时的属性修正 */
+  statsDelta?: Partial<Record<'stamina' | 'intelligence' | 'charm' | 'luck' | 'physique', number>>;
+  /** 技能判定加成，如 { disguise: 1 } */
+  skillBonus?: Record<string, number>;
+  /** 相关产业/职业收入倍率 */
+  incomeMultiplier?: number;
+  heatDelta?: number;
+  reputationDelta?: number;
+  /** 送礼价值（人脉事件判定） */
+  giftValue?: number;
 }
 
 export interface ItemDef {

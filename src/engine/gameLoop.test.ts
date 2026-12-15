@@ -86,13 +86,13 @@ describe('搞钱人生 v4 核心引擎与全系统验证', () => {
   it('所有外部 JSON 配置（双地图 20 地点、4 职业、18 道具、6 兼职、11 技能）交叉引用无错误', () => {
     const errs = validateConfigIntegrity(config);
     expect(errs).toEqual([]);
-    expect(config.origins.length).toBe(5);
+    expect(config.origins.length).toBe(16);
     expect(config.skills.length).toBe(11);
     expect(config.locations.length).toBe(20);
     expect(config.locations.filter((l) => l.mapId === 'business').length).toBe(12);
     expect(config.locations.filter((l) => l.mapId === 'living').length).toBe(8);
     expect(config.careers.length).toBe(4);
-    expect(config.items.length).toBe(18);
+    expect(config.items.length).toBe(43);
   });
 
   it('混合式声望与热度档位映射正确', () => {
