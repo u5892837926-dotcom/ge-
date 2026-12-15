@@ -24,6 +24,114 @@ export type DayPhase = 'dawn' | 'day' | 'dusk' | 'night';
 
 export type CareerId = 'thief' | 'security' | 'delivery' | 'cleaner';
 
+export type MinigameId =
+  | 'thief'
+  | 'security'
+  | 'delivery'
+  | 'cleaner'
+  | 'bartender'
+  | 'club_bouncer'
+  | 'home_tutor'
+  | 'night_driver'
+  | 'night_helper';
+
+export type InteriorHotspotKind =
+  | 'exit'
+  | 'terminal'
+  | 'shop'
+  | 'work'
+  | 'leisure'
+  | 'service';
+
+export type LeisureActivityId =
+  | 'mahjong'
+  | 'fishing'
+  | 'chess'
+  | 'dumpster'
+  | 'jukebox'
+  | 'workout_free'
+  | 'coffee_sip'
+  | 'square_dance';
+
+export interface InteriorFurnitureSpec {
+  id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  heightPct?: number;
+  kind:
+    | 'counter'
+    | 'table'
+    | 'booth'
+    | 'shelves'
+    | 'bed'
+    | 'machine'
+    | 'atm'
+    | 'desk'
+    | 'sofa'
+    | 'fountain'
+    | 'plant'
+    | 'arcade'
+    | 'crate'
+    | 'bench'
+    | 'pond'
+    | 'track'
+    | 'mahjong'
+    | 'chess'
+    | 'jukebox'
+    | 'stage'
+    | 'prison_bars'
+    | 'scale'
+    | 'lockers';
+  label?: string;
+  color: string;
+  accent?: string;
+  solid?: boolean;
+}
+
+export interface InteriorHotspotDef {
+  id: string;
+  kind: InteriorHotspotKind;
+  label: string;
+  hint: string;
+  x: number;
+  y: number;
+  icon: string;
+  actionId?: QuarterlyActionType;
+  leisureId?: LeisureActivityId;
+  partTimeId?: string;
+  careerId?: CareerId;
+  minigameId?: MinigameId;
+  deliveryZone?: 'low_residence' | 'upscale_residence';
+  openBank?: boolean;
+}
+
+export interface InteriorNpcSlot {
+  phases?: DayPhase[];
+  x: number;
+  y: number;
+  facing?: 'left' | 'right' | 'down';
+  spotLabel: string;
+}
+
+export interface InteriorDef {
+  id: string;
+  name: string;
+  theme: string;
+  floorColor: string;
+  floorTileColor: string;
+  wallColor: string;
+  trimColor: string;
+  ambientGlow: string;
+  isOutdoorPark?: boolean;
+  doorPos: [number, number];
+  spawnPos: [number, number];
+  furniture: InteriorFurnitureSpec[];
+  hotspots: InteriorHotspotDef[];
+  npcSlots: InteriorNpcSlot[];
+}
+
 export type QuarterlyActionType =
   | 'study_skill'
   | 'socialize'
@@ -520,6 +628,7 @@ export interface GameConfigBundle {
   items: ItemDef[];
   careers: CareerDef[];
   roads?: Record<MapId, RoadNetworkDef>;
+  interiors?: InteriorDef[];
 }
 
 export interface BusinessInstance {
@@ -627,6 +736,9 @@ export interface GameState {
   mapLocations?: Record<MapId, string>;
   npcVisitedTurns?: Record<string, number>;
   npcFavorability?: Record<string, number>;
+  interiorEventTurns?: Record<string, number>;
+  leisureVisitedTurns?: Record<string, number>;
+  legalReputation?: number; // 0..100 lawful career口碑 score
   partTimeCountThisTurn?: number;
   partTimeIncomeThisTurn?: number;
   talentIds: string[];

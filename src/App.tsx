@@ -826,6 +826,11 @@ export function App() {
                   setPlayingView('profile');
                 }}
                 onToggleLogsDrawer={() => setShowLogsDrawer((v) => !v)}
+                onUpdateGameState={(next, msg) => updateState(next, msg)}
+                onOpenBankModal={() => {
+                  setProfileTab('overview');
+                  setPlayingView('profile');
+                }}
                 onStepClock={() => {
                   setGameState((prev) =>
                     prev

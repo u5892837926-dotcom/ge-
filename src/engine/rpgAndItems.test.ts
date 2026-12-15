@@ -1,11 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { GameConfigBundle, RoadNetworkDef } from '../types/game';
+import type { GameConfigBundle, InteriorDef, RoadNetworkDef } from '../types/game';
 import { performQuarterlyAction } from './actionEngine';
 import { settleBusinessesForQuarter, startBusinessRoute } from './businessEngine';
 import { checkChoiceRequirement, getChoiceSuccessRate, resolveEventChoice } from './eventEngine';
 import { createNewGame } from './gameLoop';
+import {
+  executeInteriorLeisure,
+  findInteriorPath,
+  getInteriorNpcPlacements,
+  isInteriorPosWalkable,
+  resolveIndoorSurpriseChoice,
+  rollIndoorSurpriseEvent,
+} from './interiorEngine';
 import {
   buyShopItem,
   getEffectiveSkillLevel,
@@ -57,6 +65,7 @@ function loadFullDiskConfig(): GameConfigBundle {
     stress: read('stress.json'),
     items: read('items.json'),
     careers: read('careers.json'),
+    interiors: read<InteriorDef[]>('interiors.json'),
     roads: {
       business: read<RoadNetworkDef>('roads_business.json'),
       living: read<RoadNetworkDef>('roads_living.json'),
@@ -391,5 +400,60 @@ describe('v5 Merged 16 Origins, 43 Item Effects & Step 3 RPG World Mechanics', (
       expect(dlg).not.toBeNull();
       expect(dlg!.options.length).toBeGreaterThanOrEqual(1);
     }
+  });
+
+  it('v6 Step 2 20个2.5D建筑室内场景、家具碰撞寻路、NPC排布与休闲/奇遇闭环正确', () => {
+    const interiors = config.interiors ?? [];
+    expect(interiors.length).toBe(20);
+    for (const loc of config.locations) {
+      const room = interiors.find((r) => r.id === loc.id);
+      expect(room).toBeDefined();
+      expect(isInteriorPosWalkable(room!.spawnPos, room!)).toBe(true);
+      const exitHs = room!.hotspots.find((h) => h.kind === 'exit');
+      expect(exitHs).toBeDefined();
+      const actionHs = room!.hotspots.find((h) => h.kind !== 'exit');
+      expect(actionHs).toBeDefined();
+    }
+
+    // Solid furniture blocks hero & BFS routes around obstacles
+    const bar = interiors.find((r) => r.id === 'bar')!;
+    const solid = bar.furniture.find((f) => f.solid !== false)!;
+    expect(isInteriorPosWalkable([(solid.x1 + solid.x2) / 2, (solid.y1 + solid.y2) / 2], bar)).toBe(false);
+    const barPath = findInteriorPath(bar.spawnPos, [bar.hotspots[0].x, bar.hotspots[0].y], bar);
+    expect(barPath.length).toBeGreaterThanOrEqual(2);
+
+    // Indoor scheduled NPCs stand on walkable interior coords
+    const barLoc = config.locations.find((l) => l.id === 'bar')!;
+    const indoorNpcs = getInteriorNpcPlacements(bar, barLoc, config, 1260); // 21:00 night
+    expect(indoorNpcs.length).toBeGreaterThanOrEqual(1);
+    for (const n of indoorNpcs) {
+      expect(isInteriorPosWalkable([n.x, n.y], bar)).toBe(true);
+    }
+
+    // Leisure & surprise event resolve cleanly with once-per-turn guard
+    const g = createNewGame(config, 'urban_village_youth', ['number_sense'], 'normal', 2026);
+    const juke = executeInteriorLeisure(g, config, 'jukebox', 'bar', createRng(7));
+    expect(juke.ok).toBe(true);
+    expect(juke.state.cash).toBe(g.cash - 100);
+    const dupJuke = executeInteriorLeisure(juke.state, config, 'jukebox', 'bar', createRng(7));
+    expect(dupJuke.ok).toBe(false);
+
+    const rolled = rollIndoorSurpriseEvent(g, barLoc, {
+      next: () => 0.1,
+      range: (a) => a,
+      int: (a) => a,
+      pickWeighted: (x) => x[0] ?? null,
+    });
+    expect(rolled).not.toBeNull();
+    const resolved = resolveIndoorSurpriseChoice(g, config, rolled!, rolled!.choices[0]);
+    expect(resolved.state.interiorEventTurns?.[barLoc.id]).toBe(g.turn);
+    expect(
+      rollIndoorSurpriseEvent(resolved.state, barLoc, {
+        next: () => 0.1,
+        range: (a) => a,
+        int: (a) => a,
+        pickWeighted: (x) => x[0] ?? null,
+      }),
+    ).toBeNull();
   });
 });

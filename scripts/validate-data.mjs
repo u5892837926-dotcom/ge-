@@ -21,6 +21,7 @@ const requiredFiles = [
   'careers.json',
   'roads_business.json',
   'roads_living.json',
+  'interiors.json',
 ];
 
 const bundle = {};
@@ -156,6 +157,13 @@ if (errors.length === 0) {
           errors.push(`[events:${ev.id}.${ch.id}] 无效结局 ID: ${out.triggerEndingId}`);
         }
       }
+    }
+  }
+
+  collectIds('interiors');
+  for (const locId of locationIds) {
+    if (!bundle.interiors.some((r) => r.id === locId)) {
+      errors.push(`[interiors] 缺少地点室内配置: ${locId}`);
     }
   }
 }

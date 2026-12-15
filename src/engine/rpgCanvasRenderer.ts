@@ -79,7 +79,7 @@ const WALKER_SPRITE_VARIANTS = [
   'auntie_navy',
 ];
 
-function getRasterImage(src: string): HTMLImageElement | null {
+export function getRasterImage(src: string): HTMLImageElement | null {
   if (typeof Image === 'undefined') return null;
   let entry = rasterImageCache.get(src);
   if (!entry) {

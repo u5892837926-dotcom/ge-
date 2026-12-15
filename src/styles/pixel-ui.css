@@ -2724,3 +2724,192 @@
     padding: 5px;
   }
 }
+
+/* ======================== 2.5D Walkable Building Interiors (v6 Step 2) ======================== */
+.interior-scene-shell {
+  width: 100%;
+  height: clamp(440px, calc(100vh - 156px), 1200px);
+  min-height: 440px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  border: 3px solid var(--border-highlight);
+  box-shadow: 4px 4px 0 #04060c;
+  background: #0a0e1a;
+  overflow: hidden;
+}
+
+.interior-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  background: linear-gradient(180deg, #1b2238 0%, #101526 100%);
+  border-bottom: 2px solid #d97706;
+  z-index: 6;
+  flex-wrap: wrap;
+}
+
+.interior-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.interior-actions-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.interior-notice-banner {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
+  padding: 7px 16px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 2px solid #fbbf24;
+  color: #fef08a;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 4px 4px 0 #04060c;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.interior-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  cursor: crosshair;
+  overflow: hidden;
+  user-select: none;
+}
+
+.interior-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.interior-dom-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.interior-npc-btn {
+  position: absolute;
+  transform: translate(-50%, -88%);
+  width: 44px;
+  height: 62px;
+  background: transparent;
+  border: 1px dashed transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: border-color 0.14s ease;
+}
+
+.interior-npc-btn:hover {
+  border-color: rgba(251, 191, 36, 0.72);
+  background: rgba(251, 191, 36, 0.08);
+}
+
+.interior-hotspot-pill {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #f8fafc;
+  background: rgba(10, 14, 26, 0.88);
+  border: 2px solid #475569;
+  box-shadow: 2px 2px 0 #04060c;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.interior-hotspot-pill:hover,
+.interior-hotspot-pill.near {
+  transform: translate(-50%, -108%);
+  border-color: #fbbf24;
+  background: rgba(30, 41, 59, 0.96);
+  color: #fef08a;
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.35), 2px 2px 0 #04060c;
+}
+
+.interior-hotspot-pill.kind-terminal {
+  border-color: #38bdf8;
+}
+
+.interior-hotspot-pill.kind-work {
+  border-color: #f59e0b;
+}
+
+.interior-hotspot-pill.kind-shop {
+  border-color: #4ade80;
+}
+
+.interior-hotspot-pill.kind-leisure {
+  border-color: #c084fc;
+}
+
+.interior-hotspot-pill.kind-exit {
+  transform: translate(-50%, -50%);
+  border-color: #94a3b8;
+  background: rgba(15, 23, 42, 0.92);
+}
+
+.interior-shop-modal,
+.interior-surprise-modal {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(560px, 92%);
+  max-height: 82%;
+  overflow-y: auto;
+  z-index: 22;
+  padding: 14px 16px;
+  background: rgba(11, 15, 29, 0.98);
+  border: 3px solid #fbbf24;
+  box-shadow: 0 0 0 2px #04060c, 8px 8px 0 #04060c;
+}
+
+.interior-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  border-bottom: 2px solid #26314c;
+  color: #fef08a;
+}
+
+.interior-shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.interior-shop-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  background: #131a2f;
+  border: 2px solid #2c3858;
+}

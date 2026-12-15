@@ -3,6 +3,8 @@ import type {
   CareerId,
   GameConfigBundle,
   GameState,
+  InteriorHotspotDef,
+  LeisureActivityId,
   LocationDef,
   MapId,
   QuarterlyActionType,
@@ -11,6 +13,8 @@ import type {
 import { type AmbientZone, pixelAudio } from '../engine/audio';
 import { getCareerState } from '../engine/careerEngine';
 import { clamp, formatMoney, getAgeAndQuarter } from '../engine/formatters';
+import { getRngFromState } from '../engine/gameLoop';
+import { executeInteriorLeisure } from '../engine/interiorEngine';
 import {
   buildAdjacency,
   createAmbientTraffic,
@@ -44,6 +48,7 @@ import {
   getTimeOfDayInfo,
 } from '../engine/worldClock';
 import { BottomDialogueBox } from './BottomDialogueBox';
+import { InteriorScene } from './InteriorScene';
 import { LocationPanel } from './LocationPanel';
 import {
   BusinessBuildingSprite,
@@ -94,6 +99,8 @@ interface CityMapProps {
   onCollectTrash: (nodeId: string) => void;
   onOpenProfile: (tab?: 'overview' | 'skills' | 'businesses' | 'bag' | 'career') => void;
   onToggleLogsDrawer?: () => void;
+  onUpdateGameState?: (next: GameState, toastMsg?: string) => void;
+  onOpenBankModal?: () => void;
   focusLocationRequest?: { locationId: string; mapId: MapId; seq: number } | null;
 }
 
@@ -167,6 +174,8 @@ export const CityMap: React.FC<CityMapProps> = ({
   onCollectTrash,
   onOpenProfile,
   onToggleLogsDrawer,
+  onUpdateGameState,
+  onOpenBankModal,
   focusLocationRequest,
 }) => {
   const effectiveEnergyMax = getEffectiveEnergyMax(state, config);
@@ -196,9 +205,11 @@ export const CityMap: React.FC<CityMapProps> = ({
     mapLocations.find((l) => l.id === rememberedLocId) ?? mapLocations[0];
 
   const [isMoving, setIsMoving] = useState(false);
+  const [enteredLocId, setEnteredLocId] = useState<string | null>(null);
   const [openLocId, setOpenLocId] = useState<string | null>(null);
   const [openNpcId, setOpenNpcId] = useState<string | null>(null);
   const [hoveredLocId, setHoveredLocId] = useState<string | null>(null);
+  const pendingCrossEnterLocIdRef = useRef<string | null>(null);
   const [zoom, setZoom] = useState<number>(1.0);
   const [nearby, setNearby] = useState<NearbyInteractable | null>(null);
   const [heroHudLocName, setHeroHudLocName] = useState<string>(currentLocation?.name ?? '');
@@ -297,7 +308,20 @@ export const CityMap: React.FC<CityMapProps> = ({
       cameraRef.current.initialized = false;
       setIsMoving(false);
       setOpenNpcId(null);
+      setOpenLocId(null);
       setHeroHudLocName(currentLocation?.name ?? '');
+      if (pendingCrossEnterLocIdRef.current) {
+        const enterId = pendingCrossEnterLocIdRef.current;
+        pendingCrossEnterLocIdRef.current = null;
+        if (config.interiors?.some((r) => r.id === enterId)) {
+          setEnteredLocId(enterId);
+        } else {
+          setEnteredLocId(null);
+          setOpenLocId(enterId);
+        }
+      } else {
+        setEnteredLocId(null);
+      }
     }
 
     if (!roadNet) {
@@ -338,6 +362,7 @@ export const CityMap: React.FC<CityMapProps> = ({
       heroWalkRef.current.active = false;
       heroWalkRef.current.destPoint = null;
       cameraRef.current.initialized = false;
+      setEnteredLocId(null);
       setOpenNpcId(null);
       setOpenLocId(loc.id);
       setHeroHudLocName(loc.name);
@@ -443,6 +468,28 @@ export const CityMap: React.FC<CityMapProps> = ({
     [cs.activeCareer, state.streetTrashNodes, activeMapId],
   );
 
+  const enterLocationBuilding = useCallback(
+    (loc: LocationDef) => {
+      pixelAudio.play('click');
+      setOpenNpcId(null);
+      onMoveToLocation(loc.id, loc.mapId);
+      setHeroHudLocName(loc.name);
+      if (config.interiors?.some((r) => r.id === loc.id)) {
+        keysRef.current.clear();
+        heroWalkRef.current.active = false;
+        heroWalkRef.current.destPoint = null;
+        setIsMoving(false);
+        setOpenLocId(null);
+        setEnteredLocId(loc.id);
+      } else {
+        setOpenLocId((prev) => (prev === loc.id ? null : loc.id));
+      }
+    },
+    [config.interiors, onMoveToLocation],
+  );
+  const enterLocRef = useRef(enterLocationBuilding);
+  enterLocRef.current = enterLocationBuilding;
+
   const triggerNearbyInteraction = useCallback(
     (target: NearbyInteractable | null) => {
       if (!target) return;
@@ -461,25 +508,20 @@ export const CityMap: React.FC<CityMapProps> = ({
         pixelAudio.play('move');
         setOpenLocId(null);
         setOpenNpcId(null);
+        setEnteredLocId(null);
         onSwitchMap(target.targetMap);
         return;
       }
       if (target.kind === 'location') {
-        pixelAudio.play('click');
-        setOpenNpcId(null);
-        onMoveToLocation(target.location.id, target.location.mapId);
-        setHeroHudLocName(target.location.name);
-        setOpenLocId((prev) =>
-          prev === target.location.id ? null : target.location.id,
-        );
+        enterLocationBuilding(target.location);
       }
     },
-    [onCollectTrash, onSwitchMap, onMoveToLocation],
+    [onCollectTrash, onSwitchMap, enterLocationBuilding],
   );
 
   // Keyboard listener for WASD / Arrow movement, Shift sprint, and E interact
   useEffect(() => {
-    if (!isMapActive || state.phase === 'event' || state.phase === 'ended') {
+    if (!isMapActive || enteredLocId || state.phase === 'event' || state.phase === 'ended') {
       keysRef.current.clear();
       return;
     }
@@ -539,6 +581,7 @@ export const CityMap: React.FC<CityMapProps> = ({
     };
   }, [
     isMapActive,
+    enteredLocId,
     state.phase,
     openNpcId,
     activeMapId,
@@ -596,7 +639,7 @@ export const CityMap: React.FC<CityMapProps> = ({
 
   // Main 60fps HD-2D Diorama Canvas + Camera + Physics + Zone Audio loop
   useEffect(() => {
-    if (!isMapActive) return;
+    if (!isMapActive || enteredLocId) return;
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -710,10 +753,7 @@ export const CityMap: React.FC<CityMapProps> = ({
             setOpenLocId(null);
             setOpenNpcId(arrivedNpc);
           } else if (arrivedLoc) {
-            pixelAudio.play('click');
-            setOpenNpcId(null);
-            setOpenLocId(arrivedLoc.id);
-            setHeroHudLocName(arrivedLoc.name);
+            enterLocRef.current(arrivedLoc);
           }
         }
       }
@@ -855,7 +895,7 @@ export const CityMap: React.FC<CityMapProps> = ({
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [isMapActive, activeMapId, roadNet, speedScale]);
+  }, [isMapActive, enteredLocId, activeMapId, roadNet, speedScale]);
 
   const startAutoWalkTo = (
     targetPt: Point2D,
@@ -916,9 +956,9 @@ export const CityMap: React.FC<CityMapProps> = ({
       setOpenLocId(null);
       setOpenNpcId(null);
       pixelAudio.play('move');
+      pendingCrossEnterLocIdRef.current = loc.id;
       onSwitchMap(loc.mapId);
       onMoveToLocation(loc.id, loc.mapId);
-      setOpenLocId(loc.id);
       return;
     }
 
@@ -927,11 +967,7 @@ export const CityMap: React.FC<CityMapProps> = ({
     const dBody = distPct([heroPosRef.current.x, heroPosRef.current.y], [loc.x, loc.y]);
 
     if (dGate <= 6.5 || dBody <= 9.2) {
-      pixelAudio.play('click');
-      setOpenNpcId(null);
-      onMoveToLocation(loc.id, loc.mapId);
-      setHeroHudLocName(loc.name);
-      setOpenLocId((prev) => (prev === loc.id ? null : loc.id));
+      enterLocationBuilding(loc);
       return;
     }
 
@@ -989,6 +1025,7 @@ export const CityMap: React.FC<CityMapProps> = ({
   const handleMapArrowClick = (targetMap: MapId) => {
     if (targetMap === activeMapId) return;
     heroWalkRef.current.active = false;
+    setEnteredLocId(null);
     setOpenLocId(null);
     setOpenNpcId(null);
     setZoom(1.0);
@@ -996,8 +1033,75 @@ export const CityMap: React.FC<CityMapProps> = ({
     onSwitchMap(targetMap);
   };
 
+  const handleExitInterior = useCallback(
+    (loc: LocationDef | null) => {
+      pixelAudio.play('move');
+      setEnteredLocId(null);
+      setOpenLocId(null);
+      setOpenNpcId(null);
+      if (loc) {
+        const stand = getLocationStandPoint(loc, config.roads?.[loc.mapId]);
+        heroPosRef.current = { x: stand[0], y: stand[1], facing: 'down', sprinting: false };
+        setMinimapHeroPos({ x: stand[0], y: stand[1] });
+        cameraRef.current.initialized = false;
+        setHeroHudLocName(loc.name);
+      }
+    },
+    [config.roads],
+  );
+
+  const handleRunLeisure = useCallback(
+    (leisureId: LeisureActivityId, locationId: string): string => {
+      const res = executeInteriorLeisure(
+        state,
+        config,
+        leisureId,
+        locationId,
+        getRngFromState(state),
+      );
+      if (res.ok && onUpdateGameState) {
+        onUpdateGameState(res.state, res.message);
+      }
+      return res.message;
+    },
+    [state, config, onUpdateGameState],
+  );
+
+  const handleRunWorkHotspot = useCallback(
+    (hotspot: InteriorHotspotDef) => {
+      const targetLocId = enteredLocId ?? currentLocation?.id ?? 'urban_village';
+      if (hotspot.partTimeId) {
+        onPerformPartTime(hotspot.partTimeId);
+        return;
+      }
+      if (hotspot.careerId === 'thief') {
+        onThiefWork(targetLocId);
+        return;
+      }
+      if (hotspot.careerId === 'security') {
+        onSecurityWork(targetLocId);
+        return;
+      }
+      if (hotspot.careerId === 'delivery') {
+        onDeliveryWork(hotspot.deliveryZone ?? 'low_residence');
+        return;
+      }
+      if (hotspot.careerId === 'cleaner') {
+        onSellCategories('waste');
+      }
+    },
+    [enteredLocId, currentLocation, onPerformPartTime, onThiefWork, onSecurityWork, onDeliveryWork, onSellCategories],
+  );
+
   const phaseIndex =
     state.phase === 'business' ? 1 : state.phase === 'action' ? 2 : state.phase === 'event' ? 3 : 4;
+
+  const enteredLocation = enteredLocId
+    ? config.locations.find((l) => l.id === enteredLocId) ?? null
+    : null;
+  const enteredInterior = enteredLocId
+    ? config.interiors?.find((r) => r.id === enteredLocId) ?? null
+    : null;
 
   const openedLocation = openLocId
     ? config.locations.find((l) => l.id === openLocId) ?? null
@@ -1072,9 +1176,32 @@ export const CityMap: React.FC<CityMapProps> = ({
         )}
       </div>
 
-      {/* 全屏 HD-2D 微缩景观 Canvas + DOM 同步映射视口 */}
+      {/* 全屏 HD-2D 微缩景观 Canvas + DOM 同步映射视口 / 或 2.5D 建筑室内探索 */}
       <div className={`city-map-frame fullscreen-frame ${season.className} ${rainy ? 'weather-rainy' : ''}`}>
-        {/* 像素跨区路牌按钮 */}
+        {enteredInterior && enteredLocation ? (
+          <InteriorScene
+            interior={enteredInterior}
+            location={enteredLocation}
+            state={state}
+            config={config}
+            onExit={() => handleExitInterior(enteredLocation)}
+            onOpenTerminalPanel={() =>
+              setOpenLocId((prev) => (prev === enteredLocation.id ? null : enteredLocation.id))
+            }
+            onOpenBank={() => {
+              if (onOpenBankModal) onOpenBankModal();
+              else setOpenLocId(enteredLocation.id);
+            }}
+            onNpcInteract={onNpcInteract}
+            onPerformAction={onPerformAction}
+            onRunWorkHotspot={handleRunWorkHotspot}
+            onRunLeisure={handleRunLeisure}
+            onResolveSurpriseState={(nextS, msg) => onUpdateGameState?.(nextS, msg)}
+            onBuyItem={onBuyItem}
+          />
+        ) : (
+          <>
+            {/* 像素跨区路牌按钮 */}
         {activeMapId === 'living' && (
           <button
             type="button"
@@ -1330,6 +1457,8 @@ export const CityMap: React.FC<CityMapProps> = ({
             })()}
           </div>
         </div>
+          </>
+        )}
 
         {/* 右侧滑入：地点操作抽屉 */}
         {openedLocation && (
@@ -1381,38 +1510,78 @@ export const CityMap: React.FC<CityMapProps> = ({
       {/* 左下角操作提示、位置、缩放 + 右下角浮动按钮组 */}
       <div className="map-hud-bottom">
         <div className="map-footer-mini">
-          <span>
-            📍 <strong style={{ color: 'var(--neon-cyan)' }}>{activeMapId === 'business' ? '产业区' : '生活区'} · {heroHudLocName || currentLocation.name}</strong>
-            {isMoving ? '（步行中...）' : ''}
-          </span>
-          <span style={{ color: 'var(--text-muted)' }}>
-            WASD/点击地面行走 · Shift冲刺 · E互动 · 滚轮缩放
-          </span>
-          <button
-            className="pixel-btn"
-            style={{ padding: '4px 8px', fontSize: 11 }}
-            onClick={() => handleMapArrowClick(activeMapId === 'business' ? 'living' : 'business')}
-          >
-            ⇄ 切至{activeMapId === 'business' ? '生活区' : '产业区'}
-          </button>
-          {[0.75, 1.0, 1.25, 1.5].map((z) => (
-            <button
-              key={z}
-              className={`pixel-btn ${Math.abs(zoom - z) < 0.06 ? 'primary' : ''}`}
-              style={{ padding: '4px 6px', fontSize: 11 }}
-              onClick={() => setZoom(z)}
-              title="地图缩放倍数 (0.75x ~ 1.5x)"
-            >
-              {z}x
-            </button>
-          ))}
-          <button
-            className="pixel-btn primary"
-            style={{ padding: '4px 8px', fontSize: 11 }}
-            onClick={() => setOpenLocId(currentLocation.id)}
-          >
-            打开「{currentLocation.name}」
-          </button>
+          {enteredInterior && enteredLocation ? (
+            <>
+              <span>
+                🏠 <strong style={{ color: '#fef08a' }}>{enteredInterior.name}（室内场景）</strong>
+              </span>
+              <span style={{ color: 'var(--text-muted)' }}>
+                WASD/点击地板行走 · E 交互 · Esc 走出建筑
+              </span>
+              <button
+                className="pixel-btn cyan"
+                style={{ padding: '4px 8px', fontSize: 11 }}
+                onClick={() =>
+                  setOpenLocId((prev) =>
+                    prev === enteredLocation.id ? null : enteredLocation.id,
+                  )
+                }
+              >
+                💼 打开总台「{enteredLocation.name}」
+              </button>
+              <button
+                className="pixel-btn amber"
+                style={{ padding: '4px 8px', fontSize: 11 }}
+                onClick={() => handleExitInterior(enteredLocation)}
+              >
+                🚪 走出建筑
+              </button>
+            </>
+          ) : (
+            <>
+              <span>
+                📍 <strong style={{ color: 'var(--neon-cyan)' }}>{activeMapId === 'business' ? '产业区' : '生活区'} · {heroHudLocName || currentLocation.name}</strong>
+                {isMoving ? '（步行中...）' : ''}
+              </span>
+              <span style={{ color: 'var(--text-muted)' }}>
+                WASD/点击地面行走 · Shift冲刺 · E互动 · 滚轮缩放
+              </span>
+              <button
+                className="pixel-btn"
+                style={{ padding: '4px 8px', fontSize: 11 }}
+                onClick={() => handleMapArrowClick(activeMapId === 'business' ? 'living' : 'business')}
+              >
+                ⇄ 切至{activeMapId === 'business' ? '生活区' : '产业区'}
+              </button>
+              {[0.75, 1.0, 1.25, 1.5].map((z) => (
+                <button
+                  key={z}
+                  className={`pixel-btn ${Math.abs(zoom - z) < 0.06 ? 'primary' : ''}`}
+                  style={{ padding: '4px 6px', fontSize: 11 }}
+                  onClick={() => setZoom(z)}
+                  title="地图缩放倍数 (0.75x ~ 1.5x)"
+                >
+                  {z}x
+                </button>
+              ))}
+              {config.interiors?.some((r) => r.id === currentLocation.id) && (
+                <button
+                  className="pixel-btn cyan"
+                  style={{ padding: '4px 8px', fontSize: 11 }}
+                  onClick={() => enterLocationBuilding(currentLocation)}
+                >
+                  🚪 进店「{currentLocation.name}」
+                </button>
+              )}
+              <button
+                className="pixel-btn primary"
+                style={{ padding: '4px 8px', fontSize: 11 }}
+                onClick={() => setOpenLocId(currentLocation.id)}
+              >
+                打开「{currentLocation.name}」
+              </button>
+            </>
+          )}
           {onToggleLogsDrawer && (
             <button
               className="pixel-btn"
