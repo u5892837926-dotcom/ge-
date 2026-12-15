@@ -24,8 +24,14 @@
       "disguise": 1,
       "eloquence": 1
     },
-    "startingFlags": ["origin_urban_village"],
-    "tags": ["street", "low_capital", "grit"]
+    "startingFlags": [
+      "origin_urban_village"
+    ],
+    "tags": [
+      "street",
+      "low_capital",
+      "grit"
+    ]
   },
   {
     "id": "small_town_grind",
@@ -51,8 +57,14 @@
       "coding": 1,
       "finance": 1
     },
-    "startingFlags": ["origin_small_town"],
-    "tags": ["academic", "tech", "logic"]
+    "startingFlags": [
+      "origin_small_town"
+    ],
+    "tags": [
+      "academic",
+      "tech",
+      "logic"
+    ]
   },
   {
     "id": "demolition_heir",
@@ -77,8 +89,14 @@
     "startingSkills": {
       "driving": 1
     },
-    "startingFlags": ["origin_demolition", "high_luck_variance"],
-    "tags": ["high_capital", "volatile"]
+    "startingFlags": [
+      "origin_demolition",
+      "high_luck_variance"
+    ],
+    "tags": [
+      "high_capital",
+      "volatile"
+    ]
   },
   {
     "id": "rich_second_gen",
@@ -104,8 +122,15 @@
       "marketing": 1,
       "negotiation": 1
     },
-    "startingFlags": ["origin_rich_kid", "family_pressure"],
-    "tags": ["wealthy", "low_rep", "family_chain"]
+    "startingFlags": [
+      "origin_rich_kid",
+      "family_pressure"
+    ],
+    "tags": [
+      "wealthy",
+      "low_rep",
+      "family_chain"
+    ]
   },
   {
     "id": "migrant_worker",
@@ -131,7 +156,214 @@
       "driving": 1,
       "cooking": 1
     },
-    "startingFlags": ["origin_worker"],
-    "tags": ["stamina", "endurance", "extra_ap"]
+    "startingFlags": [
+      "origin_worker"
+    ],
+    "tags": [
+      "stamina",
+      "endurance",
+      "extra_ap"
+    ]
+  },
+  {
+    "id": "night_market_heir",
+    "name": "夜市摊二代",
+    "subtitle": "油烟里写作业长大的孩子",
+    "description": "从小在炸串摊边写作业，收摊算账比做题快，一条街的客流几点来门儿清。就是城管对你家摊位格外眼熟。",
+    "portraitKey": "portraits/protagonist/night_market_heir",
+    "startMapId": "business",
+    "startLocationId": "night_market",
+    "startingCash": 8000,
+    "startingDebt": 0,
+    "statsDelta": {
+      "stamina": 8,
+      "intelligence": 0,
+      "charm": 5,
+      "luck": 0,
+      "physique": 2
+    },
+    "reputationStart": 0,
+    "energyMaxBonus": 0,
+    "staminaRecoveryBonus": 0,
+    "startingSkills": {
+      "cooking": 2,
+      "eloquence": 1,
+      "marketing": 1
+    },
+    "startingFlags": [
+      "origin_night_market"
+    ],
+    "tags": [
+      "food",
+      "street",
+      "grit"
+    ]
+  },
+  {
+    "id": "scrapyard_heir",
+    "name": "废品站少东家",
+    "subtitle": "万物皆可回收变现",
+    "description": "在几千平米的废品堆里摸爬滚打长大，别人眼里的垃圾，你眼里全是钱。就是身上总有股洗不掉的机油味。",
+    "portraitKey": "portraits/protagonist/scrapyard_heir",
+    "startMapId": "living",
+    "startLocationId": "waste_yard",
+    "startingCash": 15000,
+    "startingDebt": 0,
+    "statsDelta": {
+      "stamina": 5,
+      "intelligence": 0,
+      "charm": -10,
+      "luck": 10,
+      "physique": 4
+    },
+    "reputationStart": 0,
+    "energyMaxBonus": 0,
+    "staminaRecoveryBonus": 0,
+    "startingSkills": {
+      "craft": 1,
+      "management": 1
+    },
+    "startingFlags": [
+      "origin_scrapyard"
+    ],
+    "tags": [
+      "recycle",
+      "low_capital",
+      "luck"
+    ]
+  },
+  {
+    "id": "short_drama_extra",
+    "name": "微短剧跑龙套",
+    "subtitle": "演过三百场战神落泪",
+    "description": "在竖屏短剧里演过保安、赘婿和歪嘴战神，情绪切换比翻书快。没红，但脸皮和演技都练出来了。",
+    "portraitKey": "portraits/protagonist/short_drama_extra",
+    "startMapId": "business",
+    "startLocationId": "commercial_street",
+    "startingCash": 4000,
+    "startingDebt": 0,
+    "statsDelta": {
+      "stamina": 0,
+      "intelligence": 0,
+      "charm": 12,
+      "luck": -5,
+      "physique": 0
+    },
+    "reputationStart": 0,
+    "energyMaxBonus": 0,
+    "staminaRecoveryBonus": 0,
+    "startingSkills": {
+      "disguise": 2,
+      "eloquence": 1
+    },
+    "startingFlags": [
+      "origin_extra"
+    ],
+    "tags": [
+      "acting",
+      "charm",
+      "gray_friendly"
+    ]
+  },
+  {
+    "id": "compound_insider",
+    "name": "机关大院编外子弟",
+    "subtitle": "听得多，说得少",
+    "description": "在机关家属院长大，父母是编外人员，你却把大院里的人情世故看得透透的：按流程办和找对人，是两回事。",
+    "portraitKey": "portraits/protagonist/compound_insider",
+    "startMapId": "business",
+    "startLocationId": "old_town",
+    "startingCash": 30000,
+    "startingDebt": 0,
+    "statsDelta": {
+      "stamina": 0,
+      "intelligence": 10,
+      "charm": 5,
+      "luck": 0,
+      "physique": 0
+    },
+    "reputationStart": 10,
+    "energyMaxBonus": 0,
+    "staminaRecoveryBonus": 0,
+    "startingSkills": {
+      "negotiation": 2,
+      "finance": 1
+    },
+    "startingFlags": [
+      "origin_compound"
+    ],
+    "tags": [
+      "connections",
+      "legal_friendly",
+      "reputation"
+    ]
+  },
+  {
+    "id": "mcn_reject",
+    "name": "MCN签约弃子",
+    "subtitle": "没红，还欠着违约金",
+    "description": "十六岁被网红公司签下，流量没吃到，违约金先欠了一屁股。懂平台规则，也懂被规则玩是什么滋味。",
+    "portraitKey": "portraits/protagonist/mcn_reject",
+    "startMapId": "business",
+    "startLocationId": "commercial_street",
+    "startingCash": 1000,
+    "startingDebt": 30000,
+    "statsDelta": {
+      "stamina": 0,
+      "intelligence": 5,
+      "charm": 10,
+      "luck": -8,
+      "physique": 0
+    },
+    "reputationStart": 0,
+    "energyMaxBonus": 0,
+    "staminaRecoveryBonus": 0,
+    "startingSkills": {
+      "marketing": 2,
+      "eloquence": 1
+    },
+    "startingFlags": [
+      "origin_mcn",
+      "debt_pressure"
+    ],
+    "tags": [
+      "traffic",
+      "debt",
+      "high_risk"
+    ]
+  },
+  {
+    "id": "housekeeper_son",
+    "name": "家政阿姨之子",
+    "subtitle": "知道哪个小区门禁松",
+    "description": "从小跟着妈妈进别人家打扫，哪个小区保安好说话、哪户人家嘴最严，你都门儿清。社区里的人情网是你的隐形资产。",
+    "portraitKey": "portraits/protagonist/housekeeper_son",
+    "startMapId": "living",
+    "startLocationId": "low_residence",
+    "startingCash": 3000,
+    "startingDebt": 0,
+    "statsDelta": {
+      "stamina": 5,
+      "intelligence": 0,
+      "charm": 5,
+      "luck": 5,
+      "physique": 2
+    },
+    "reputationStart": 0,
+    "energyMaxBonus": 0,
+    "staminaRecoveryBonus": 2,
+    "startingSkills": {
+      "craft": 1,
+      "disguise": 1,
+      "management": 1
+    },
+    "startingFlags": [
+      "origin_housekeeper"
+    ],
+    "tags": [
+      "community",
+      "low_capital",
+      "service"
+    ]
   }
 ]
