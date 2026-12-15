@@ -55,6 +55,22 @@ const NPC_PREFERRED_LOCATION: Record<string, Record<MapId, string>> = {
   rival: { business: 'commercial_street', living: 'club' },
   old_classmate: { business: 'old_town', living: 'bar' },
   street_customer: { business: 'night_market', living: 'park' },
+  auntie_wang: { business: 'night_market', living: 'low_residence' },
+  dr_li: { business: 'hospital', living: 'park' },
+  brother_biao: { business: 'commercial_street', living: 'club' },
+  sister_hong: { business: 'night_market', living: 'bar' },
+  station_master_liu: { business: 'industrial_park', living: 'delivery_hub' },
+  master_sun: { business: 'urban_village', living: 'waste_yard' },
+  manager_zhou: { business: 'cbd_office', living: 'upscale_residence' },
+  captain_ma: { business: 'urban_village', living: 'low_residence' },
+  teacher_he: { business: 'university_town', living: 'park' },
+  old_hai: { business: 'dock_suburb', living: 'waste_yard' },
+  director_zheng: { business: 'industrial_park', living: 'delivery_hub' },
+  manager_fang: { business: 'cbd_office', living: 'upscale_residence' },
+  heipi: { business: 'old_town', living: 'club' },
+  earring_bro: { business: 'commercial_street', living: 'bar' },
+  fortune_chen: { business: 'old_town', living: 'park' },
+  coach_zhuang: { business: 'commercial_street', living: 'stadium' },
 };
 
 const FACTION_COLORS: Record<string, { shirt: string; accent: string }> = {
@@ -63,6 +79,9 @@ const FACTION_COLORS: Record<string, { shirt: string; accent: string }> = {
   capital: { shirt: '#1e3a5f', accent: '#fbbf24' },
   media: { shirt: '#0f766e', accent: '#2ae8dc' },
   street: { shirt: '#b45309', accent: '#4ade80' },
+  civil: { shirt: '#0f766e', accent: '#5eead4' },
+  gray: { shirt: '#92400e', accent: '#fbbf24' },
+  illegal: { shirt: '#881337', accent: '#fb7185' },
 };
 
 export function isHeroPosWalkable(pt: Point2D, net?: RoadNetworkDef): boolean {

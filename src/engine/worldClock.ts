@@ -109,6 +109,102 @@ export const NPC_SCHEDULE_MAP: Record<
     dusk: { business: 'night_market', living: 'bar' },
     night: { business: 'night_market', living: 'bar' },
   },
+  auntie_wang: {
+    dawn: { business: 'urban_village' },
+    day: { business: 'urban_village' },
+    dusk: { business: 'night_market' },
+    night: { business: 'night_market' },
+  },
+  dr_li: {
+    dawn: { business: 'hospital' },
+    day: { business: 'hospital' },
+    dusk: { business: 'hospital' },
+    night: { business: 'hospital' },
+  },
+  brother_biao: {
+    dawn: { living: 'club' },
+    day: { living: 'club' },
+    dusk: { living: 'club' },
+    night: { living: 'club' },
+  },
+  sister_hong: {
+    dawn: { living: 'bar' },
+    day: { living: 'bar' },
+    dusk: { living: 'bar' },
+    night: { living: 'bar' },
+  },
+  station_master_liu: {
+    dawn: { living: 'delivery_hub' },
+    day: { living: 'delivery_hub' },
+    dusk: { living: 'delivery_hub' },
+    night: { living: 'delivery_hub' },
+  },
+  master_sun: {
+    dawn: { living: 'waste_yard' },
+    day: { living: 'waste_yard' },
+    dusk: { living: 'waste_yard' },
+    night: { living: 'low_residence' },
+  },
+  manager_zhou: {
+    dawn: { living: 'upscale_residence' },
+    day: { living: 'upscale_residence' },
+    dusk: { living: 'upscale_residence' },
+    night: { living: 'upscale_residence' },
+  },
+  captain_ma: {
+    dawn: { living: 'low_residence' },
+    day: { living: 'low_residence' },
+    dusk: { living: 'low_residence' },
+    night: { living: 'low_residence' },
+  },
+  teacher_he: {
+    dawn: { business: 'university_town' },
+    day: { business: 'university_town' },
+    dusk: { business: 'training_center' },
+    night: { business: 'training_center' },
+  },
+  old_hai: {
+    dawn: { business: 'dock_suburb' },
+    day: { business: 'dock_suburb' },
+    dusk: { business: 'dock_suburb' },
+    night: { business: 'dock_suburb' },
+  },
+  director_zheng: {
+    dawn: { business: 'industrial_park' },
+    day: { business: 'industrial_park' },
+    dusk: { business: 'industrial_park' },
+    night: { business: 'industrial_park' },
+  },
+  manager_fang: {
+    dawn: { business: 'cbd_office' },
+    day: { business: 'cbd_office' },
+    dusk: { business: 'city_plaza' },
+    night: { business: 'commercial_street' },
+  },
+  heipi: {
+    dawn: { business: 'old_town' },
+    day: { business: 'old_town' },
+    dusk: { business: 'urban_village' },
+    night: { business: 'old_town' },
+  },
+  earring_bro: {
+    dawn: { business: 'commercial_street' },
+    day: { business: 'commercial_street' },
+    dusk: { business: 'city_plaza' },
+    night: { business: 'night_market' },
+  },
+  fortune_chen: {
+    dawn: { business: 'old_town' },
+    day: { business: 'old_town' },
+    dusk: { business: 'city_plaza' },
+    night: { business: 'old_town' },
+  },
+  coach_zhuang: {
+    dawn: { living: 'stadium' },
+    day: { living: 'stadium' },
+    dusk: { living: 'stadium' },
+    night: { living: 'park' },
+  },
 };
 
 export function normalizeClockMinutes(mins: number | undefined): number {
