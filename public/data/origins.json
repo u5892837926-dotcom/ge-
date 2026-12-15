@@ -365,5 +365,172 @@
       "low_capital",
       "service"
     ]
+  },
+  {
+    "id": "thief_apprentice",
+    "name": "老贼传人",
+    "subtitle": "师父说，贼不走空",
+    "description": "跟着城中村的老贼头学了三年手艺，锁具在你手里跟玩具一样。师父金盆洗手了，你的路才刚开始——也可以就此收手，做个正经人。",
+    "portraitKey": "portraits/protagonist/thief_apprentice",
+    "startMapId": "business",
+    "startLocationId": "urban_village",
+    "startingCash": 2000,
+    "startingDebt": 0,
+    "statsDelta": {
+      "stamina": 0,
+      "intelligence": 5,
+      "charm": -5,
+      "luck": 5,
+      "physique": 2
+    },
+    "reputationStart": -5,
+    "energyMaxBonus": 0,
+    "staminaRecoveryBonus": 0,
+    "startingSkills": {
+      "disguise": 2,
+      "craft": 1
+    },
+    "startingFlags": [
+      "origin_thief",
+      "thief_mentor_known"
+    ],
+    "tags": [
+      "illegal_friendly",
+      "stealth",
+      "low_capital"
+    ]
+  },
+  {
+    "id": "gambling_runner",
+    "name": "盘口小弟",
+    "subtitle": "在会所后门看场子长大",
+    "description": "从小在地下盘口端茶倒水，见惯了人一夜暴富、一夜倾家荡产。你的嘴皮子和眼力见，都是在牌桌边练出来的。",
+    "portraitKey": "portraits/protagonist/gambling_runner",
+    "startMapId": "living",
+    "startLocationId": "club",
+    "startingCash": 6000,
+    "startingDebt": 0,
+    "statsDelta": {
+      "stamina": 0,
+      "intelligence": 5,
+      "charm": 8,
+      "luck": -5,
+      "physique": 0
+    },
+    "reputationStart": -5,
+    "energyMaxBonus": 0,
+    "staminaRecoveryBonus": 0,
+    "startingSkills": {
+      "eloquence": 1,
+      "disguise": 1,
+      "finance": 1
+    },
+    "startingFlags": [
+      "origin_gambling"
+    ],
+    "tags": [
+      "gray_friendly",
+      "illegal_friendly",
+      "charm"
+    ]
+  },
+  {
+    "id": "counterfeit_apprentice",
+    "name": "假货作坊学徒",
+    "subtitle": "高仿做到以假乱真",
+    "description": "在城郊山寨作坊里学的手艺，logo 印得比正品还正。老板跑路了，作坊的设备和渠道，还攥在你手里。",
+    "portraitKey": "portraits/protagonist/counterfeit_apprentice",
+    "startMapId": "business",
+    "startLocationId": "industrial_park",
+    "startingCash": 5000,
+    "startingDebt": 0,
+    "statsDelta": {
+      "stamina": 0,
+      "intelligence": 5,
+      "charm": -8,
+      "luck": 0,
+      "physique": 2
+    },
+    "reputationStart": -5,
+    "energyMaxBonus": 0,
+    "staminaRecoveryBonus": 0,
+    "startingSkills": {
+      "craft": 2,
+      "marketing": 1
+    },
+    "startingFlags": [
+      "origin_counterfeit"
+    ],
+    "tags": [
+      "illegal_friendly",
+      "craft",
+      "production"
+    ]
+  },
+  {
+    "id": "dock_smuggler_son",
+    "name": "码头暗线之子",
+    "subtitle": "夜里卸的货，白天不问",
+    "description": "你爸在码头干了一辈子搬运，有些货只在夜里卸、只用现金结。你从小就知道哪条航线几点靠岸，嘴比保险柜还严。",
+    "portraitKey": "portraits/protagonist/dock_smuggler_son",
+    "startMapId": "business",
+    "startLocationId": "dock_suburb",
+    "startingCash": 4000,
+    "startingDebt": 0,
+    "statsDelta": {
+      "stamina": 10,
+      "intelligence": 0,
+      "charm": -5,
+      "luck": 5,
+      "physique": 6
+    },
+    "reputationStart": 0,
+    "energyMaxBonus": 0,
+    "staminaRecoveryBonus": 2,
+    "startingSkills": {
+      "driving": 1,
+      "combat": 1
+    },
+    "startingFlags": [
+      "origin_dock"
+    ],
+    "tags": [
+      "illegal_friendly",
+      "physique",
+      "logistics"
+    ]
+  },
+  {
+    "id": "blackhat_script_kid",
+    "name": "黑产脚本小子",
+    "subtitle": "键盘敲得比算盘响",
+    "description": "自学成才的脚本小子，接过刷单、爬数据、做外挂的活儿，号被封了十几个。技术是真的，路子是灰的，转正还是继续黑，看你。",
+    "portraitKey": "portraits/protagonist/blackhat_script_kid",
+    "startMapId": "business",
+    "startLocationId": "university_town",
+    "startingCash": 3000,
+    "startingDebt": 0,
+    "statsDelta": {
+      "stamina": -5,
+      "intelligence": 12,
+      "charm": -5,
+      "luck": 0,
+      "physique": -4
+    },
+    "reputationStart": 0,
+    "energyMaxBonus": 0,
+    "staminaRecoveryBonus": 0,
+    "startingSkills": {
+      "coding": 2,
+      "disguise": 1
+    },
+    "startingFlags": [
+      "origin_blackhat"
+    ],
+    "tags": [
+      "gray_friendly",
+      "illegal_friendly",
+      "coding"
+    ]
   }
 ]
