@@ -1,0 +1,137 @@
+[
+  {
+    "id": "urban_village_youth",
+    "name": "城中村少年",
+    "subtitle": "铁皮棚下长大的街头嗅觉",
+    "description": "兜里没几个钢镚，但巷口哪家防盗窗松、哪条街城管几点下班你门儿清。骨子里一股不服输的野劲。",
+    "portraitKey": "portraits/protagonist/urban_village_youth",
+    "startMapId": "business",
+    "startLocationId": "urban_village",
+    "startingCash": 2500,
+    "startingDebt": 0,
+    "statsDelta": {
+      "stamina": 5,
+      "intelligence": 0,
+      "charm": 0,
+      "luck": 5,
+      "physique": 3
+    },
+    "reputationStart": 0,
+    "energyMaxBonus": 0,
+    "staminaRecoveryBonus": 2,
+    "startingSkills": {
+      "combat": 1,
+      "disguise": 1,
+      "eloquence": 1
+    },
+    "startingFlags": ["origin_urban_village"],
+    "tags": ["street", "low_capital", "grit"]
+  },
+  {
+    "id": "small_town_grind",
+    "name": "小镇做题家",
+    "subtitle": "刷完五三刷代码，算盘打得噼啪响",
+    "description": "一路考进大城市，对数字和逻辑极其敏感，但一到酒桌吹牛就容易词穷。",
+    "portraitKey": "portraits/protagonist/small_town_grind",
+    "startMapId": "business",
+    "startLocationId": "university_town",
+    "startingCash": 5500,
+    "startingDebt": 0,
+    "statsDelta": {
+      "stamina": -5,
+      "intelligence": 20,
+      "charm": -10,
+      "luck": 0,
+      "physique": -2
+    },
+    "reputationStart": 5,
+    "energyMaxBonus": 0,
+    "staminaRecoveryBonus": 0,
+    "startingSkills": {
+      "coding": 1,
+      "finance": 1
+    },
+    "startingFlags": ["origin_small_town"],
+    "tags": ["academic", "tech", "logic"]
+  },
+  {
+    "id": "demolition_heir",
+    "name": "拆迁户之子",
+    "subtitle": "手握巨额补偿款，命运全看手气",
+    "description": "老宅墙壁上那个大大的红“拆”字让你提前完成原始积累，但也引来了无数盯着你口袋的人。",
+    "portraitKey": "portraits/protagonist/demolition_heir",
+    "startMapId": "living",
+    "startLocationId": "upscale_residence",
+    "startingCash": 80000,
+    "startingDebt": 0,
+    "statsDelta": {
+      "stamina": 0,
+      "intelligence": -5,
+      "charm": 5,
+      "luck": 10,
+      "physique": 0
+    },
+    "reputationStart": 0,
+    "energyMaxBonus": 0,
+    "staminaRecoveryBonus": 0,
+    "startingSkills": {
+      "driving": 1
+    },
+    "startingFlags": ["origin_demolition", "high_luck_variance"],
+    "tags": ["high_capital", "volatile"]
+  },
+  {
+    "id": "rich_second_gen",
+    "name": "富二代败家子",
+    "subtitle": "家底厚实但名声在外，老爷子正盯着KPI",
+    "description": "开局就坐拥不少同龄人十年攒不下的现金，可圈子里都知道你爱折腾、不靠谱，家族压力也随时找上门。",
+    "portraitKey": "portraits/protagonist/rich_second_gen",
+    "startMapId": "business",
+    "startLocationId": "cbd_office",
+    "startingCash": 200000,
+    "startingDebt": 0,
+    "statsDelta": {
+      "stamina": 0,
+      "intelligence": 0,
+      "charm": 10,
+      "luck": 0,
+      "physique": -4
+    },
+    "reputationStart": -20,
+    "energyMaxBonus": 0,
+    "staminaRecoveryBonus": 0,
+    "startingSkills": {
+      "marketing": 1,
+      "negotiation": 1
+    },
+    "startingFlags": ["origin_rich_kid", "family_pressure"],
+    "tags": ["wealthy", "low_rep", "family_chain"]
+  },
+  {
+    "id": "migrant_worker",
+    "name": "打工仔",
+    "subtitle": "流水线与外卖箱磨出来的铁打身板",
+    "description": "什么苦活累活没干过？体力底子极厚，别人跑一单累趴下，你喘口气还能接着干两份工。",
+    "portraitKey": "portraits/protagonist/migrant_worker",
+    "startMapId": "living",
+    "startLocationId": "low_residence",
+    "startingCash": 6000,
+    "startingDebt": 0,
+    "statsDelta": {
+      "stamina": 15,
+      "intelligence": 0,
+      "charm": 0,
+      "luck": 0,
+      "physique": 6
+    },
+    "reputationStart": 5,
+    "energyMaxBonus": 1,
+    "staminaRecoveryBonus": 5,
+    "startingSkills": {
+      "driving": 1,
+      "cooking": 1
+    },
+    "startingFlags": ["origin_worker"],
+    "tags": ["stamina", "endurance", "extra_ap"]
+  }
+]

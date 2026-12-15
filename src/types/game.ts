@@ -1,0 +1,641 @@
+import type { DifficultyLevel } from '../engine/settings';
+
+export type StatKey = 'stamina' | 'intelligence' | 'charm' | 'luck' | 'physique';
+
+export type SkillKey =
+  | 'eloquence'   // 口才
+  | 'coding'      // 编程
+  | 'driving'     // 驾驶
+  | 'combat'      // 格斗
+  | 'disguise'    // 伪装
+  | 'finance'     // 财务
+  | 'cooking'     // 厨艺
+  | 'marketing'   // 营销
+  | 'negotiation' // 谈判
+  | 'management'  // 管理
+  | 'craft';      // 手艺
+
+export type RouteCategory = 'legal' | 'gray' | 'illegal';
+
+export type TurnPhase = 'business' | 'action' | 'event' | 'summary' | 'ended';
+
+export type MapId = 'business' | 'living';
+
+export type CareerId = 'thief' | 'security' | 'delivery' | 'cleaner';
+
+export type QuarterlyActionType =
+  | 'study_skill'
+  | 'socialize'
+  | 'market_run'
+  | 'lay_low'
+  | 'rest_recover'
+  | 'hospital_treat'
+  | 'police_surrender'
+  | 'park_walk'
+  | 'stadium_sport'
+  | 'bar_drink'
+  | 'club_sing'
+  | 'club_special'
+  | 'gym_workout'
+  | 'hospital_therapy'
+  | 'hospital_checkup'
+  | 'hospital_std_cure'
+  | 'hospital_quit_smoke';
+
+export type LocationIconType =
+  | 'urban_village'
+  | 'night_market'
+  | 'commercial'
+  | 'cbd'
+  | 'university'
+  | 'industrial'
+  | 'old_town'
+  | 'dock'
+  | 'plaza'
+  | 'police'
+  | 'hospital'
+  | 'training'
+  | 'park'
+  | 'stadium'
+  | 'bar'
+  | 'club'
+  | 'upscale_res'
+  | 'low_res'
+  | 'delivery_hub'
+  | 'waste_yard';
+
+export type LocationSpecialFeature =
+  | 'wash'
+  | 'scapegoat'
+  | 'umbrella'
+  | 'run_away'
+  | 'shop_convenience'
+  | 'fence_pawn'
+  | 'waste_recycle';
+
+export interface LocationDef {
+  id: string;
+  mapId: MapId;
+  name: string;
+  subtitle: string;
+  description: string;
+  x: number; // 0..100 percentage left
+  y: number; // 0..100 percentage top
+  iconType: LocationIconType;
+  routeIds: string[];
+  actionIds: QuarterlyActionType[];
+  npcIds: string[];
+  specialFeatures?: LocationSpecialFeature[];
+  careerIds?: CareerId[];
+}
+
+export interface OriginDef {
+  id: string;
+  name: string;
+  subtitle: string;
+  description: string;
+  portraitKey: string;
+  startMapId: MapId;
+  startLocationId: string;
+  startingCash: number;
+  startingDebt?: number;
+  statsDelta: Partial<Record<StatKey, number>>;
+  reputationStart: number;
+  energyMaxBonus: number;
+  staminaRecoveryBonus: number;
+  startingSkills: Partial<Record<SkillKey, number>>;
+  startingFlags: string[];
+  tags: string[];
+}
+
+export interface TalentEffect {
+  statsDelta?: Partial<Record<StatKey, number>>;
+  startingCashDelta?: number;
+  energyMaxDelta?: number;
+  staminaRecoveryDelta?: number;
+  quarterlyLivingCostDelta?: number;
+  incomeMultiplier?: number;
+  costMultiplier?: number;
+  skillGainMultiplier?: number;
+  reputationGainMultiplier?: number;
+  heatGainMultiplier?: number;
+  luckVolatility?: number;
+}
+
+export interface TalentDef {
+  id: string;
+  name: string;
+  polarity: 'positive' | 'negative';
+  description: string;
+  effects: TalentEffect;
+}
+
+export interface SkillDef {
+  id: SkillKey;
+  name: string;
+  category: 'social' | 'tech' | 'street' | 'ops';
+  description: string;
+  maxLevel: number;
+  linkedRouteHint: string;
+}
+
+export interface RouteDef {
+  id: string;
+  name: string;
+  category: RouteCategory;
+  tier: 1 | 2 | 3;
+  parentRouteId?: string;
+  upgradeToIds?: string[];
+  sceneKey: string;
+  description: string;
+  tags: string[];
+  entryCost: number;
+  skillRequirements: Partial<Record<SkillKey, number>>;
+  minReputation?: number;
+  maxHeat?: number;
+  quarterlyRevenueRange: [number, number];
+  quarterlyCostBase: number;
+  staffSlotsBase: number;
+  staffWagePerHead: number;
+  valuationBase: number;
+  reputationPerQuarter: number;
+  heatPerQuarter: number;
+  trendTags: string[];
+  isWashFriendly?: boolean;
+}
+
+export interface TrendDef {
+  id: string;
+  name: string;
+  description: string;
+  tags: string[];
+  durationQuarters: [number, number];
+  revenueMultiplier: number;
+  riskHeatDelta?: number;
+}
+
+export interface NpcDef {
+  id: string;
+  name: string;
+  role: string;
+  faction: 'civil' | 'gray' | 'underground' | 'official';
+  portraitKey: string;
+  description: string;
+  tags: string[];
+}
+
+export interface PartTimeEventOutcome {
+  id: string;
+  probability: number;
+  summary: string;
+  cashDelta?: number;
+  staminaDelta?: number;
+  stressDelta?: number;
+  reputationDelta?: number;
+  heatDelta?: number;
+  statsDelta?: Partial<Record<StatKey, number>>;
+  skillsDelta?: Partial<Record<SkillKey, number>>;
+  setFlags?: string[];
+}
+
+export interface PartTimeDef {
+  id: string;
+  name: string;
+  locationIds: string[];
+  description: string;
+  requirements?: {
+    minSkills?: Partial<Record<SkillKey, number>>;
+    minStats?: Partial<Record<StatKey, number>>;
+  };
+  basePay: number;
+  scaling?: {
+    type: 'skill' | 'stat';
+    key: SkillKey | StatKey;
+    perPointMultiplier: number;
+  };
+  energyCost: number;
+  staminaCost: number;
+  stressDelta: number;
+  events: PartTimeEventOutcome[];
+}
+
+export interface StressStageDef {
+  id: 'relaxed' | 'tense' | 'anxious' | 'depressed' | 'breakdown';
+  label: string;
+  min: number;
+  max: number;
+  energyMaxDelta: number;
+  staminaCostMultiplier: number;
+  businessIncomeMultiplier: number;
+  eventPositiveBonus: number;
+  negativeEventWeightMultiplier: number;
+  bedriddenChance: number;
+  colorToken: string;
+  hint: string;
+}
+
+export interface StressConfig {
+  naturalDecayPerQuarter: number;
+  grayBusinessStressPerQuarter: number;
+  illegalBusinessStressPerQuarter: number;
+  debtStressPerQuarter: number;
+  policeWatchStressPerQuarter: number;
+  lossBusinessStressPerQuarter: number;
+  highPhysiqueThreshold: number;
+  highPhysiqueStressGainMultiplier: number;
+  breakdownThreshold: number;
+  breakdownMaxStreak: number;
+  stages: StressStageDef[];
+  disease: {
+    specialCost: number;
+    specialProtectionExtraRate: number;
+    specialStressDrop: number;
+    specialHeatDelta: number;
+    specialRaidChance: number;
+    specialRaidFine: number;
+    stdBaseChance: number;
+    stdPerCountIncrement: number;
+    stdMaxChance: number;
+    stdLatentRange: [number, number];
+    stdActiveStaminaCapPenalty: number;
+    stdActiveStressPerQuarter: number;
+    stdCureCostEarly: number;
+    stdCureCostActiveBase: number;
+    hivBaseChance: number;
+    hivActiveStdMultiplier: number;
+    hivPerCountIncrement: number;
+    checkupCost: number;
+    therapyCost: number;
+    therapyStressDrop: number;
+  };
+}
+
+export type ItemCategory =
+  | 'core'
+  | 'consumable'
+  | 'career_gear'
+  | 'loot'
+  | 'trash'
+  | 'valuable';
+
+export interface ItemEffect {
+  stressDelta?: number;
+  energyDelta?: number;
+  staminaDelta?: number;
+  capacityBonus?: number;
+  addictive?: boolean;
+  openApp?: 'wallet' | 'phone' | 'bank';
+}
+
+export interface ItemDef {
+  id: string;
+  name: string;
+  icon: string;
+  category: ItemCategory;
+  slots: number; // grid slots per stack
+  stackable: boolean;
+  maxStack: number;
+  price: number;
+  sellPrice: number;
+  shopLocations?: string[];
+  description: string;
+  effects?: ItemEffect;
+}
+
+export interface CareerDef {
+  id: CareerId;
+  name: string;
+  subtitle: string;
+  description: string;
+  unlockLocations: string[];
+  unlockCost: number;
+  unlockHint: string;
+  exclusiveWith?: CareerId[];
+  workLocations: string[];
+  basePay: number;
+}
+
+export interface InventorySlot {
+  itemId: string;
+  quantity: number;
+}
+
+export interface CareerProgress {
+  unlocked: boolean;
+  level: number;
+  xp: number;
+}
+
+export interface TrashNode {
+  id: string;
+  mapId: MapId;
+  x: number;
+  y: number;
+  itemId: string;
+  label: string;
+}
+
+export interface EventConditions {
+  minTurn?: number;
+  maxTurn?: number;
+  minAge?: number;
+  maxAge?: number;
+  minCash?: number;
+  maxCash?: number;
+  minNetWorth?: number;
+  minReputation?: number;
+  maxReputation?: number;
+  minHeat?: number;
+  maxHeat?: number;
+  minStress?: number;
+  maxStress?: number;
+  requiredOrigins?: string[];
+  requiredTalents?: string[];
+  requiredRoutes?: string[];
+  requiredRouteCategories?: RouteCategory[];
+  requiredSkills?: Partial<Record<SkillKey, number>>;
+  requiredFlags?: string[];
+  excludedFlags?: string[];
+  activeTrends?: string[];
+  requiredLocations?: string[];
+}
+
+export interface ChoiceRequirement {
+  minCash?: number;
+  minSkills?: Partial<Record<SkillKey, number>>;
+  minStats?: Partial<Record<StatKey, number>>;
+  minReputation?: number;
+  maxHeat?: number;
+  requiredRoutes?: string[];
+  requiredFlags?: string[];
+}
+
+export interface BusinessEffect {
+  target: 'all' | 'route_category' | 'specific_route';
+  category?: RouteCategory;
+  routeId?: string;
+  valuationPctDelta?: number;
+  loyaltyDelta?: number;
+  reputationDelta?: number;
+  addStaff?: number;
+  loseStaff?: number;
+  suspendQuarters?: number;
+}
+
+export interface EventOutcome {
+  summary: string;
+  cashDelta?: number;
+  debtDelta?: number;
+  staminaDelta?: number;
+  energyDelta?: number;
+  stressDelta?: number;
+  statsDelta?: Partial<Record<StatKey, number>>;
+  reputationDelta?: number;
+  heatDelta?: number;
+  skillsDelta?: Partial<Record<SkillKey, number>>;
+  businessEffect?: BusinessEffect;
+  setFlags?: string[];
+  clearFlags?: string[];
+  triggerChainEvent?: {
+    eventId: string;
+    delayQuarters: number;
+  };
+  triggerEndingId?: string;
+  grantScapegoatDelta?: number;
+  grantUmbrellaDelta?: number;
+}
+
+export interface EventProbability {
+  base: number; // 0..1
+  statBonus?: {
+    stat: StatKey;
+    factor: number;
+  };
+  skillBonus?: {
+    skill: SkillKey;
+    factor: number;
+  };
+  success: EventOutcome;
+  failure: EventOutcome;
+}
+
+export interface EventChoice {
+  id: string;
+  label: string;
+  hint?: string;
+  require?: ChoiceRequirement;
+  costCash?: number;
+  probability?: EventProbability;
+  outcome?: EventOutcome;
+}
+
+export type EventCategory =
+  | 'daily'
+  | 'route'
+  | 'trend'
+  | 'chain'
+  | 'police'
+  | 'reputation'
+  | 'origin'
+  | 'npc'
+  | 'health'
+  | 'residence';
+
+export interface EventDef {
+  id: string;
+  title: string;
+  description: string;
+  npcId?: string;
+  category: EventCategory;
+  tags: string[];
+  weight: number;
+  repeatable?: boolean;
+  cooldownQuarters?: number;
+  isChainOnly?: boolean;
+  conditions?: EventConditions;
+  choices: EventChoice[];
+}
+
+export interface EndingCondition {
+  minNetWorth?: number;
+  maxNetWorth?: number;
+  minReputation?: number;
+  maxReputation?: number;
+  minHeat?: number;
+  maxHeat?: number;
+  requiredFlags?: string[];
+  excludedFlags?: string[];
+  requiredRouteCategories?: RouteCategory[];
+  priority: number;
+}
+
+export interface EndingDef {
+  id: string;
+  title: string;
+  tier: 'legendary' | 'good' | 'neutral' | 'bad' | 'special';
+  triggerType: 'retirement' | 'midgame';
+  subtitle: string;
+  epilogue: string;
+  condition: EndingCondition;
+}
+
+export interface GameConfigBundle {
+  origins: OriginDef[];
+  talents: TalentDef[];
+  skills: SkillDef[];
+  routes: RouteDef[];
+  trends: TrendDef[];
+  npcs: NpcDef[];
+  events: EventDef[];
+  endings: EndingDef[];
+  locations: LocationDef[];
+  parttime: PartTimeDef[];
+  stress: StressConfig;
+  items: ItemDef[];
+  careers: CareerDef[];
+}
+
+export interface BusinessInstance {
+  instanceId: string;
+  routeId: string;
+  name: string;
+  category: RouteCategory;
+  level: number;
+  branches: number;
+  staffCount: number;
+  eliteStaffCount: number;
+  loyalty: number;
+  moleRisk: number;
+  wordOfMouth: number;
+  valuation: number;
+  launderedAmount: number;
+  lastQuarterRevenue: number;
+  lastQuarterCost: number;
+  lastQuarterNet: number;
+  suspendedQuarters: number;
+}
+
+export interface ActiveTrend {
+  trendId: string;
+  remainingQuarters: number;
+}
+
+export interface ScheduledChainEvent {
+  eventId: string;
+  triggerTurn: number;
+  sourceEventId?: string;
+}
+
+export interface LogEntry {
+  id: string;
+  turn: number;
+  ageLabel: string;
+  phase: TurnPhase;
+  kind: 'info' | 'income' | 'risk' | 'event' | 'ending';
+  text: string;
+}
+
+export interface ResolvedEventSummary {
+  eventId: string;
+  title: string;
+  choiceLabel: string;
+  succeeded?: boolean;
+  summary: string;
+}
+
+export interface PlayerStats {
+  stamina: number;
+  staminaMax: number;
+  energy: number;
+  energyMax: number;
+  intelligence: number;
+  charm: number;
+  luck: number;
+  physique: number;
+  stress: number;
+  reputation: number;
+  heat: number;
+}
+
+export interface StressHealthState {
+  breakdownStreak: number;
+  therapyProgress: number;
+  therapyClearDebuffTurns: number;
+  specialServiceCount: number;
+  stdStatus: 'none' | 'latent' | 'active';
+  stdLatentTurns: number;
+  stdDiagnosed: boolean;
+}
+
+export interface CareerState {
+  activeCareer: CareerId | null;
+  careers: Record<CareerId, CareerProgress>;
+  theftAlertByZone: Record<string, number>; // 0..100 dynamic security alertness
+  detainedThisTurn: boolean;
+}
+
+export interface InventoryState {
+  baseCapacity: number; // default 12
+  items: InventorySlot[];
+  bankSavings: number;
+  bankFrozen: boolean;
+  smokeStreak: number;
+  smokedThisTurn: boolean;
+  nicotineAddicted: boolean;
+  energyDrinksThisTurn: number;
+  ebikeLevel: number; // 0=none, 1=basic ebike key, 2=upgraded
+}
+
+export interface GameState {
+  version: number;
+  seed: number;
+  difficulty?: DifficultyLevel;
+  turn: number;
+  maxTurns: number;
+  phase: TurnPhase;
+  originId: string;
+  activeMapId?: MapId;
+  currentLocationId?: string;
+  mapLocations?: Record<MapId, string>;
+  npcVisitedTurns?: Record<string, number>;
+  partTimeCountThisTurn?: number;
+  partTimeIncomeThisTurn?: number;
+  talentIds: string[];
+  stats: PlayerStats;
+  stressState?: StressHealthState;
+  careerState?: CareerState;
+  inventoryState?: InventoryState;
+  streetTrashNodes?: TrashNode[];
+  cash: number;
+  debt: number;
+  skills: Record<SkillKey, number>;
+  businesses: BusinessInstance[];
+  activeTrends: ActiveTrend[];
+  flags: string[];
+  scapegoats: number;
+  umbrellaLevel: number;
+  currentEventId: string | null;
+  lastResolvedEvent: ResolvedEventSummary | null;
+  eventHistory: Record<string, number>;
+  chainQueue: ScheduledChainEvent[];
+  logs: LogEntry[];
+  endingId: string | null;
+  hospitalizedThisTurn: boolean;
+  lastQuarterSummary: {
+    revenue: number;
+    partTimeIncome?: number;
+    cost: number;
+    livingCost: number;
+    netCashFlow: number;
+    reputationDelta: number;
+    heatDelta: number;
+    stressDelta?: number;
+  };
+  statsSummary: {
+    peakNetWorth: number;
+    totalEarned: number;
+    eventsResolved: number;
+    actionsTaken: number;
+    autoAdvancesUsed: number;
+  };
+}

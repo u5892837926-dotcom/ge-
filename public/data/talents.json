@@ -1,0 +1,121 @@
+[
+  {
+    "id": "photographic_memory",
+    "name": "过目不忘",
+    "polarity": "positive",
+    "description": "智力 +10，学习各项技能的进度提升 35%。",
+    "effects": {
+      "statsDelta": { "intelligence": 10 },
+      "skillGainMultiplier": 1.35
+    }
+  },
+  {
+    "id": "social_butterfly",
+    "name": "社交牛逼症",
+    "polarity": "positive",
+    "description": "魅力 +15，见人说人话，声望获取速度提升 20%。",
+    "effects": {
+      "statsDelta": { "charm": 15 },
+      "reputationGainMultiplier": 1.2
+    }
+  },
+  {
+    "id": "born_gambler",
+    "name": "天生赌运",
+    "polarity": "positive",
+    "description": "运气 +15，抽卡与高风险投资更容易摸到大奖。",
+    "effects": {
+      "statsDelta": { "luck": 15 },
+      "luckVolatility": 0.15
+    }
+  },
+  {
+    "id": "night_owl",
+    "name": "夜猫子",
+    "polarity": "positive",
+    "description": "每季度行动力上限 +1，但每季度自然恢复体力略降。",
+    "effects": {
+      "energyMaxDelta": 1,
+      "staminaRecoveryDelta": -3
+    }
+  },
+  {
+    "id": "thick_skin",
+    "name": "脸皮厚如城墙",
+    "polarity": "positive",
+    "description": "只要你不尴尬，尴尬的就是别人。部分负面声望冲击减缓，季度成本 -5%。",
+    "effects": {
+      "statsDelta": { "charm": 5 },
+      "costMultiplier": 0.95
+    }
+  },
+  {
+    "id": "number_sense",
+    "name": "数字敏感",
+    "polarity": "positive",
+    "description": "智力 +8，对账本和ROI极度敏锐：产业营收 +8%，运营成本 -8%。",
+    "effects": {
+      "statsDelta": { "intelligence": 8 },
+      "incomeMultiplier": 1.08,
+      "costMultiplier": 0.92
+    }
+  },
+  {
+    "id": "ancestral_craft",
+    "name": "祖传手艺",
+    "polarity": "positive",
+    "description": "自带传家秘方或手艺，产业基础营收 +12%，且声望更容易积累。",
+    "effects": {
+      "incomeMultiplier": 1.12,
+      "reputationGainMultiplier": 1.1
+    }
+  },
+  {
+    "id": "impulse_spending",
+    "name": "冲动消费",
+    "polarity": "negative",
+    "description": "直播间一喊“上链接”就手痒，每季度额外多花 ¥1,500 生活杂费。",
+    "effects": {
+      "quarterlyLivingCostDelta": 1500
+    }
+  },
+  {
+    "id": "bad_sense_of_direction",
+    "name": "路痴",
+    "polarity": "negative",
+    "description": "导航导进死胡同是家常便饭，运营与跑路杂项成本 +8%。",
+    "effects": {
+      "costMultiplier": 1.08
+    }
+  },
+  {
+    "id": "social_anxiety",
+    "name": "社恐",
+    "polarity": "negative",
+    "description": "魅力 -15，不太擅长酒局寒暄，声望积累速度 -15%。",
+    "effects": {
+      "statsDelta": { "charm": -15 },
+      "reputationGainMultiplier": 0.85
+    }
+  },
+  {
+    "id": "easy_weight_gain",
+    "name": "易胖体质",
+    "polarity": "negative",
+    "description": "体魄 -2，喝水都长肉，每季度自然恢复体力减少 4 点。",
+    "effects": {
+      "statsDelta": { "physique": -2 },
+      "staminaRecoveryDelta": -4
+    }
+  },
+  {
+    "id": "trouble_magnet",
+    "name": "招黑体质",
+    "polarity": "negative",
+    "description": "哪怕正经做生意也容易被匿名举报，热度增长 +25%，声望增长 -15%。",
+    "effects": {
+      "heatGainMultiplier": 1.25,
+      "reputationGainMultiplier": 0.85
+    }
+  }
+]
