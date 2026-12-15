@@ -82,6 +82,7 @@ import { EndingScreen } from './components/EndingScreen';
 import { SettlementOverlay } from './components/SettlementOverlay';
 import { CharacterProfilePage, type ProfileTab } from './components/CharacterProfilePage';
 import { ProtagonistSprite } from './components/MapIcons';
+import { resolvePortraitSrc } from './components/PixelArtBox';
 
 type ScreenView = 'title' | 'character_create' | 'playing';
 type PlayingView = 'map' | 'profile';
@@ -474,12 +475,9 @@ export function App() {
               title="点击切换「角色档案」视图 (快捷键 C)"
             >
               <img
-                src={`./assets/${hudPortraitKey}.png`}
+                src={resolvePortraitSrc(hudPortraitKey, hudOrigin?.name ?? '主角', 'amber')}
                 alt={hudOrigin?.name ?? '主角'}
                 className="hud-avatar-thumb"
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).style.display = 'none';
-                }}
               />
               <div style={{ textAlign: 'left', lineHeight: 1.2 }}>
                 <div style={{ fontSize: 12, color: 'var(--neon-amber)' }}>
@@ -736,6 +734,20 @@ export function App() {
                     getRngFromState(gameState),
                   );
                   updateState(res.state, res.message);
+                  return res.message;
+                }}
+                onSpendSprintStamina={() => {
+                  setGameState((prev) =>
+                    prev && prev.stats.stamina > 5
+                      ? {
+                          ...prev,
+                          stats: {
+                            ...prev.stats,
+                            stamina: Math.max(5, prev.stats.stamina - 1),
+                          },
+                        }
+                      : prev,
+                  );
                 }}
                 onUnlockCareer={(careerId: CareerId, locationId: string) => {
                   const res = unlockCareer(gameState, config, careerId, locationId);

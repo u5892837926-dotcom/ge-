@@ -130,7 +130,7 @@ export const RightEventPanel: React.FC<RightEventPanelProps> = ({
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {currentEvent.choices.map((ch) => {
-              const req = checkChoiceRequirement(state, ch);
+              const req = checkChoiceRequirement(state, ch, config);
               const prob = getChoiceSuccessRate(state, ch, config);
               const badges = getChoicePreviewBadges(ch);
               const isHovered = hoveredChoiceId === ch.id;

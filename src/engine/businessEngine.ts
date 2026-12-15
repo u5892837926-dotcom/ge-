@@ -6,6 +6,11 @@ import type {
   SkillKey,
 } from '../types/game';
 import { clamp, formatMoney, getAgeAndQuarter } from './formatters';
+import {
+  getEffectiveSkills,
+  getEffectiveStat,
+  getInventoryPassiveModifiers,
+} from './itemModifiers';
 import type { Rng } from './rng';
 import { getDifficultyModifiers } from './settings';
 import { getEffectiveStressModifiers } from './stressEngine';
@@ -40,6 +45,7 @@ function appendLog(
 export function canStartRoute(
   state: GameState,
   route: RouteDef,
+  config?: GameConfigBundle,
 ): { ok: boolean; reason?: string } {
   if (state.cash < route.entryCost) {
     return { ok: false, reason: `启动资金不足（需 ${formatMoney(route.entryCost)}）` };
@@ -50,8 +56,9 @@ export function canStartRoute(
   if (route.maxHeat !== undefined && state.stats.heat > route.maxHeat) {
     return { ok: false, reason: '当前风声太紧，无法通过合规审核' };
   }
+  const effectiveSkills = getEffectiveSkills(state, config);
   for (const [skillKey, minLvl] of Object.entries(route.skillRequirements)) {
-    const current = state.skills[skillKey as SkillKey] ?? 0;
+    const current = effectiveSkills[skillKey as SkillKey] ?? 0;
     if (current < (minLvl ?? 0)) {
       return { ok: false, reason: `需要技能 ${skillKey} Lv.${minLvl}` };
     }
@@ -71,7 +78,7 @@ export function startBusinessRoute(
   if (!route) {
     return { ok: false, message: '未找到该赚钱路线配置', state };
   }
-  const check = canStartRoute(state, route);
+  const check = canStartRoute(state, route, config);
   if (!check.ok) {
     return { ok: false, message: check.reason ?? '条件不足', state };
   }
@@ -361,6 +368,9 @@ export function settleBusinessesForQuarter(
   rng: Rng,
 ): GameState {
   const mods = getTalentModifiers(state, config);
+  const invMods = getInventoryPassiveModifiers(state, config);
+  const effectiveSkills = getEffectiveSkills(state, config);
+  const effectiveLuck = getEffectiveStat(state, config, 'luck');
   const diffMods = getDifficultyModifiers(state.difficulty ?? 'normal');
   const stressStage = getEffectiveStressModifiers(state, config);
   const routeMap = new Map(config.routes.map((r) => [r.id, r]));
@@ -394,7 +404,7 @@ export function settleBusinessesForQuarter(
     }
 
     const [minRev, maxRev] = route.quarterlyRevenueRange;
-    const luckNormalized = clamp(state.stats.luck, 0, 100) / 100;
+    const luckNormalized = clamp(effectiveLuck, 0, 100) / 100;
     const volatility = state.flags.includes('high_luck_variance') ? 0.28 : 0.12 + mods.luckVolatility;
     const rawRoll = clamp(
       rng.next() * (1 - volatility) + luckNormalized * 0.45 + (rng.next() - 0.5) * volatility,
@@ -403,7 +413,7 @@ export function settleBusinessesForQuarter(
     );
     const baseRev = minRev + (maxRev - minRev) * rawRoll;
 
-    // Multipliers: branches, level, staff, wordOfMouth, skills, craft linkage, trends, talents, stress
+    // Multipliers: branches, level, staff, wordOfMouth, skills, craft linkage, trends, talents, stress, held gear
     const branchMult = 1 + (biz.branches - 1) * 0.72;
     const levelMult = 1 + (biz.level - 1) * 0.28;
     const normalStaff = Math.max(0, biz.staffCount - biz.eliteStaffCount);
@@ -412,11 +422,11 @@ export function settleBusinessesForQuarter(
 
     let skillBonus = 0;
     for (const sk of Object.keys(route.skillRequirements)) {
-      skillBonus += (state.skills[sk as SkillKey] ?? 0) * 0.05;
+      skillBonus += (effectiveSkills[sk as SkillKey] ?? 0) * 0.05;
     }
 
     // Craft skill linkage: food stalls/shops, phone refurbish, counterfeit factory
-    const craftLvl = state.skills.craft ?? 0;
+    const craftLvl = effectiveSkills.craft ?? 0;
     let craftWomBonus = 0;
     if (
       route.id === 'stall_snack' ||
@@ -455,6 +465,7 @@ export function settleBusinessesForQuarter(
         skillMult *
         trendMult *
         mods.incomeMultiplier *
+        invMods.incomeMultiplier *
         stressStage.businessIncomeMultiplier,
     );
 
@@ -463,10 +474,11 @@ export function settleBusinessesForQuarter(
     const baseOpCost = route.quarterlyCostBase * (1 + (biz.branches - 1) * 0.65);
     const cost = Math.round((baseOpCost + staffWages) * mods.costMultiplier);
 
-    // Mole check if high mole risk and low loyalty
+    // Mole check if high mole risk and low loyalty (money_detector dampens cash-skimming losses)
     let moleLoss = 0;
     if (biz.staffCount > 0 && biz.moleRisk > 45 && biz.loyalty < 50 && rng.next() < 0.25) {
-      moleLoss = Math.round(Math.max(0, rev) * 0.18);
+      const lossRate = invMods.hasMoneyDetector ? 0.09 : 0.18;
+      moleLoss = Math.round(Math.max(0, rev) * lossRate);
       rev -= moleLoss;
       heatDelta += biz.category === 'legal' ? 1 : 4;
       logsToAdd.push({
@@ -479,11 +491,17 @@ export function settleBusinessesForQuarter(
     totalRevenue += rev;
     totalCost += cost;
 
-    const bizRepGain = route.reputationPerQuarter * (biz.branches > 1 ? 1.2 : 1);
+    const bizRepGain =
+      route.reputationPerQuarter * (biz.branches > 1 ? 1.2 : 1) +
+      (biz.category === 'legal' && invMods.hasBusinessLicense ? 1 : 0);
     repDelta += bizRepGain >= 0 ? bizRepGain * mods.reputationGainMultiplier : bizRepGain;
 
     const bizHeatGain = route.heatPerQuarter * (1 + (biz.branches - 1) * 0.25);
-    heatDelta += bizHeatGain * mods.heatGainMultiplier * diffMods.heatGainMultiplier;
+    heatDelta +=
+      bizHeatGain *
+      mods.heatGainMultiplier *
+      diffMods.heatGainMultiplier *
+      invMods.heatGainMultiplier;
 
     const valuationShift = net > 0 ? Math.round(net * 0.12) : Math.round(net * 0.08);
     return {

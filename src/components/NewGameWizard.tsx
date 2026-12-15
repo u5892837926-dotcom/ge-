@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import type { GameConfigBundle, OriginDef } from '../types/game';
 import { getDifficultyModifiers, type DifficultyLevel } from '../engine/settings';
 import { formatMoney } from '../engine/formatters';
-import { PixelArtBox } from './PixelArtBox';
+import { hasRasterPortrait, PixelArtBox } from './PixelArtBox';
 
 interface NewGameWizardProps {
   config: GameConfigBundle;
@@ -165,7 +165,7 @@ export const NewGameWizard: React.FC<NewGameWizardProps> = ({
                 <PixelArtBox
                   assetKey={selectedOrigin.portraitKey}
                   label={selectedOrigin.name}
-                  badge={selectedOrigin.id === 'urban_village_youth' ? '立绘' : '占位'}
+                  badge={hasRasterPortrait(selectedOrigin.portraitKey) ? '高清立绘' : '像素立绘'}
                 />
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12 }}>

@@ -5,6 +5,7 @@ import type {
   StressStageDef,
 } from '../types/game';
 import { clamp, getAgeAndQuarter } from './formatters';
+import { getInventoryPassiveModifiers } from './itemModifiers';
 import type { Rng } from './rng';
 import { getDifficultyModifiers } from './settings';
 
@@ -86,11 +87,14 @@ export function getEffectiveEnergyMax(state: GameState, config: GameConfigBundle
 
 export function computeStaminaMax(state: GameState, config: GameConfigBundle): number {
   const baseCap = state.talentIds.includes('easy_weight_gain') ? 90 : 100;
-  const physiqueBonus = Math.max(0, state.stats.physique - 10);
+  const invMods = getInventoryPassiveModifiers(state, config);
+  const effectivePhysique = clamp(state.stats.physique + invMods.statsBonus.physique, 0, 100);
+  const physiqueBonus = Math.max(0, effectivePhysique - 10);
+  const itemStaminaBonus = invMods.statsBonus.stamina;
   const sh = getStressHealthState(state);
   const stdPenalty =
     sh.stdStatus === 'active' ? config.stress.disease.stdActiveStaminaCapPenalty : 0;
-  return clamp(baseCap + physiqueBonus - stdPenalty, 45, 120);
+  return clamp(baseCap + physiqueBonus + itemStaminaBonus - stdPenalty, 45, 130);
 }
 
 export function applyStressDelta(
@@ -135,9 +139,11 @@ export function getSpecialServiceRiskPreview(
   const count = sh.specialServiceCount;
   const protMult = withProtection ? 0.5 : 1;
 
-  const cost = withProtection
+  const invMods = getInventoryPassiveModifiers(state, config);
+  const rawCost = withProtection
     ? Math.round(d.specialCost * (1 + d.specialProtectionExtraRate))
     : d.specialCost;
+  const cost = invMods.hasClubMembership ? Math.round(rawCost * 0.8) : rawCost;
 
   const stdRaw = Math.min(d.stdMaxChance, d.stdBaseChance + count * d.stdPerCountIncrement);
   const stdChance = clamp(stdRaw * protMult, 0.005, 0.25);

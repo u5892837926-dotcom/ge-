@@ -11,7 +11,10 @@ import {
   getReputationTier,
 } from '../engine/formatters';
 import {
+  getEffectiveSkills,
+  getEffectiveStats,
   getInventoryCapacity,
+  getInventoryPassiveModifiers,
   getInventoryState,
   getUsedInventorySlots,
 } from '../engine/inventoryEngine';
@@ -107,6 +110,9 @@ export const CharacterProfilePage: React.FC<CharacterProfilePageProps> = ({
   const sh = getStressHealthState(state);
   const cs = getCareerState(state);
   const inv = getInventoryState(state);
+  const invMods = getInventoryPassiveModifiers(state, config);
+  const effStats = getEffectiveStats(state, config);
+  const effSkills = getEffectiveSkills(state, config);
   const usedSlots = getUsedInventorySlots(state, config);
   const capacity = getInventoryCapacity(state, config);
   const activeCareerDef = cs.activeCareer
@@ -291,11 +297,11 @@ export const CharacterProfilePage: React.FC<CharacterProfilePageProps> = ({
                 </div>
                 {(
                   [
-                    { label: '体力健康', val: state.stats.stamina, max: state.stats.staminaMax, color: state.stats.stamina <= 25 ? 'var(--neon-red)' : 'var(--neon-green)' },
-                    { label: '智力洞察', val: state.stats.intelligence, max: 100, color: 'var(--neon-cyan)' },
-                    { label: '社交魅力', val: state.stats.charm, max: 100, color: 'var(--neon-magenta)' },
-                    { label: '江湖运气', val: state.stats.luck, max: 100, color: 'var(--neon-amber)' },
-                    { label: '身体体魄', val: state.stats.physique, max: 100, color: '#fb923c' },
+                    { label: '体力健康', val: state.stats.stamina, max: state.stats.staminaMax, bonus: invMods.statsBonus.stamina, color: state.stats.stamina <= 25 ? 'var(--neon-red)' : 'var(--neon-green)' },
+                    { label: '智力洞察', val: effStats.intelligence, max: 100, bonus: invMods.statsBonus.intelligence, color: 'var(--neon-cyan)' },
+                    { label: '社交魅力', val: effStats.charm, max: 100, bonus: invMods.statsBonus.charm, color: 'var(--neon-magenta)' },
+                    { label: '江湖运气', val: effStats.luck, max: 100, bonus: invMods.statsBonus.luck, color: 'var(--neon-amber)' },
+                    { label: '身体体魄', val: effStats.physique, max: 100, bonus: invMods.statsBonus.physique, color: '#fb923c' },
                   ] as const
                 ).map((item) => (
                   <div key={item.label}>
@@ -303,6 +309,7 @@ export const CharacterProfilePage: React.FC<CharacterProfilePageProps> = ({
                       <span>{item.label}</span>
                       <strong style={{ color: item.color }}>
                         {item.val} / {item.max}
+                        {item.bonus > 0 && <span style={{ fontSize: 10, color: 'var(--neon-amber)', marginLeft: 4 }}>(+{item.bonus} 装备)</span>}
                       </strong>
                     </div>
                     <div className="vital-track">
@@ -426,7 +433,9 @@ export const CharacterProfilePage: React.FC<CharacterProfilePageProps> = ({
             </div>
             <div className="profile-skills-grid">
               {config.skills.map((sk) => {
-                const lvl = state.skills[sk.id] ?? 0;
+                const baseLvl = state.skills[sk.id] ?? 0;
+                const bonusLvl = invMods.skillBonus[sk.id] ?? 0;
+                const lvl = effSkills[sk.id] ?? baseLvl;
                 const pct = Math.min(100, Math.round((lvl / Math.max(1, sk.maxLevel)) * 100));
                 return (
                   <div
@@ -446,7 +455,7 @@ export const CharacterProfilePage: React.FC<CharacterProfilePageProps> = ({
                       <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
                         <span className="tag">{SKILL_CATEGORY_LABEL[sk.category] ?? sk.category}</span>
                         <span className={`tag ${lvl > 0 ? 'legal' : ''}`}>
-                          Lv.{lvl} / {sk.maxLevel}
+                          Lv.{lvl}{bonusLvl > 0 ? `(+${bonusLvl})` : ''} / {sk.maxLevel}
                         </span>
                       </div>
                     </div>
@@ -653,12 +662,33 @@ export const CharacterProfilePage: React.FC<CharacterProfilePageProps> = ({
                     const def = itemMap.get(slot.itemId);
                     if (!def) return null;
                     const openTarget = def.effects?.openApp;
+                    const catLabel =
+                      def.category === 'loot'
+                        ? '赃物'
+                        : def.category === 'trash'
+                          ? '废品'
+                          : def.category === 'equipment'
+                            ? '装备'
+                            : def.category === 'tool'
+                              ? '工具'
+                              : def.category === 'document'
+                                ? '证件'
+                                : def.category === 'gift'
+                                  ? '礼品'
+                                  : '1格';
+                    const canSelfUse =
+                      def.category === 'consumable' ||
+                      Boolean(
+                        def.effects?.stressDelta ||
+                          def.effects?.staminaDelta ||
+                          def.effects?.energyDelta,
+                      );
                     return (
                       <div key={`${slot.itemId}_${idx}`} className="pixel-card inv-slot-card">
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <span style={{ fontSize: 18 }}>{def.icon}</span>
                           <span className="tag">
-                            {slot.quantity > 1 ? `×${slot.quantity}` : def.category === 'loot' ? '赃物' : def.category === 'trash' ? '废品' : '1格'}
+                            {slot.quantity > 1 ? `${catLabel} ×${slot.quantity}` : catLabel}
                           </span>
                         </div>
                         <strong style={{ fontSize: 12, color: 'var(--neon-amber)' }}>{def.name}</strong>
@@ -669,9 +699,9 @@ export const CharacterProfilePage: React.FC<CharacterProfilePageProps> = ({
                               ? `活期存款：${formatMoney(inv.bankSavings)}${inv.bankFrozen ? '（风控冻结中）' : ''}`
                               : def.description}
                         </div>
-                        {def.category === 'consumable' && (
+                        {canSelfUse && (
                           <button className="pixel-btn primary" onClick={() => onUseItem(def.id)}>
-                            使用
+                            {def.id === 'maotai' ? '独酌饮用 (-15压力)' : '使用'}
                           </button>
                         )}
                         {openTarget === 'phone' && (

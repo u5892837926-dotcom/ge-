@@ -1,0 +1,408 @@
+import type {
+  GameConfigBundle,
+  LocationDef,
+  MapId,
+  NpcDef,
+  RoadNetworkDef,
+  TrashNode,
+} from '../types/game';
+import { clamp } from './formatters';
+import {
+  distPct,
+  findNearestNode,
+  findShortestNodePath,
+  isPointInAnyBuilding,
+  type HeroWalkPathResult,
+  type Point2D,
+} from './roadGraph';
+
+export type HeroFacingDir = 'down' | 'up' | 'left' | 'right';
+
+export interface WorldNpcEntity {
+  npc: NpcDef;
+  locationId: string;
+  x: number;
+  y: number;
+  shirtColor: string;
+  accentColor: string;
+}
+
+export type NearbyInteractable =
+  | { kind: 'trash'; dist: number; x: number; y: number; trash: TrashNode; prompt: string }
+  | { kind: 'npc'; dist: number; x: number; y: number; worldNpc: WorldNpcEntity; prompt: string }
+  | { kind: 'portal'; dist: number; x: number; y: number; targetMap: MapId; prompt: string }
+  | { kind: 'location'; dist: number; x: number; y: number; location: LocationDef; prompt: string };
+
+const HERO_FOOT_OFFSETS: Point2D[] = [
+  [0, 0],
+  [-0.85, 0],
+  [0.85, 0],
+  [0, -0.95],
+  [0, 0.95],
+];
+
+const NPC_PREFERRED_LOCATION: Record<string, Record<MapId, string>> = {
+  landlord: { business: 'urban_village', living: 'low_residence' },
+  old_thief: { business: 'urban_village', living: 'low_residence' },
+  district_cop: { business: 'police_station', living: 'upscale_residence' },
+  underground_boss: { business: 'dock_suburb', living: 'club' },
+  partner: { business: 'industrial_park', living: 'delivery_hub' },
+  angel_investor: { business: 'cbd_office', living: 'upscale_residence' },
+  mystery_patron: { business: 'cbd_office', living: 'park' },
+  tabloid_reporter: { business: 'city_plaza', living: 'bar' },
+  rival: { business: 'commercial_street', living: 'club' },
+  old_classmate: { business: 'old_town', living: 'bar' },
+  street_customer: { business: 'night_market', living: 'park' },
+};
+
+const FACTION_COLORS: Record<string, { shirt: string; accent: string }> = {
+  official: { shirt: '#1d4ed8', accent: '#38bdf8' },
+  underground: { shirt: '#6b21a8', accent: '#ff3e8a' },
+  capital: { shirt: '#1e3a5f', accent: '#fbbf24' },
+  media: { shirt: '#0f766e', accent: '#2ae8dc' },
+  street: { shirt: '#b45309', accent: '#4ade80' },
+};
+
+export function isHeroPosWalkable(pt: Point2D, net?: RoadNetworkDef): boolean {
+  const [x, y] = pt;
+  if (x < 1.6 || x > 98.4 || y < 3.0 || y > 97.4) return false;
+  if (!net || net.buildingPolygons.length === 0) return true;
+
+  for (const [ox, oy] of HERO_FOOT_OFFSETS) {
+    if (isPointInAnyBuilding([x + ox, y + oy], net.buildingPolygons)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function nudgeToWalkable(pt: Point2D, net?: RoadNetworkDef): Point2D {
+  const clamped: Point2D = [clamp(pt[0], 2, 98), clamp(pt[1], 3.5, 97)];
+  if (isHeroPosWalkable(clamped, net)) return clamped;
+
+  const rings = [1.5, 3, 5, 7.5, 10, 14, 18];
+  const dirs = 16;
+  for (const r of rings) {
+    for (let i = 0; i < dirs; i++) {
+      const ang = (i / dirs) * Math.PI * 2;
+      const cand: Point2D = [
+        clamp(clamped[0] + Math.cos(ang) * r, 2, 98),
+        clamp(clamped[1] + Math.sin(ang) * r, 3.5, 97),
+      ];
+      if (isHeroPosWalkable(cand, net)) return cand;
+    }
+  }
+
+  if (net) {
+    let bestWalkable: Point2D | null = null;
+    let bestDist = Infinity;
+    for (const coord of Object.values(net.walkNodes)) {
+      const p: Point2D = [coord[0], coord[1]];
+      if (isHeroPosWalkable(p, net)) {
+        const d = distPct(clamped, p);
+        if (d < bestDist) {
+          bestDist = d;
+          bestWalkable = p;
+        }
+      }
+    }
+    if (bestWalkable) return bestWalkable;
+  }
+  return clamped;
+}
+
+export function getLocationStandPoint(
+  loc: LocationDef,
+  net?: RoadNetworkDef,
+): Point2D {
+  if (net) {
+    const gateId = net.locationNodeMap[loc.id];
+    const gate = gateId ? net.walkNodes[gateId] : undefined;
+    if (gate) {
+      if (isHeroPosWalkable([gate[0], gate[1]], net)) {
+        return [gate[0], gate[1]];
+      }
+      return nudgeToWalkable([gate[0], gate[1]], net);
+    }
+  }
+  return nudgeToWalkable([loc.x, loc.y], net);
+}
+
+/**
+ * Separable axis collision sliding along building polygons so player glides cleanly along storefronts.
+ */
+export function trySlideMoveHero(
+  from: Point2D,
+  dx: number,
+  dy: number,
+  net?: RoadNetworkDef,
+): Point2D {
+  let x = from[0];
+  let y = from[1];
+
+  const tryX: Point2D = [clamp(x + dx, 1.8, 98.2), y];
+  if (isHeroPosWalkable(tryX, net)) {
+    x = tryX[0];
+  }
+
+  const tryY: Point2D = [x, clamp(y + dy, 3.2, 97.2)];
+  if (isHeroPosWalkable(tryY, net)) {
+    y = tryY[1];
+  }
+
+  return [x, y];
+}
+
+export function segmentHitsBuilding(
+  a: Point2D,
+  b: Point2D,
+  net?: RoadNetworkDef,
+): boolean {
+  if (!net || net.buildingPolygons.length === 0) return false;
+  const dist = distPct(a, b);
+  const steps = Math.max(2, Math.ceil(dist / 1.4));
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const pt: Point2D = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    if (!isHeroPosWalkable(pt, net)) return true;
+  }
+  return false;
+}
+
+export function findRpgGroundPath(
+  net: RoadNetworkDef | undefined,
+  fromPt: Point2D,
+  rawTargetPt: Point2D,
+): HeroWalkPathResult {
+  const safeFrom = isHeroPosWalkable(fromPt, net) ? fromPt : nudgeToWalkable(fromPt, net);
+  const safeTarget = isHeroPosWalkable(rawTargetPt, net)
+    ? rawTargetPt
+    : nudgeToWalkable(rawTargetPt, net);
+
+  const directDist = distPct(safeFrom, safeTarget);
+  if (!net || (!segmentHitsBuilding(safeFrom, safeTarget, net) && directDist <= 28)) {
+    return {
+      points: [safeFrom, safeTarget],
+      totalDist: directDist,
+    };
+  }
+
+  const startGate = findNearestNode(safeFrom, net.walkNodes);
+  const endGate = findNearestNode(safeTarget, net.walkNodes);
+  if (!startGate || !endGate) {
+    return { points: [safeFrom, safeTarget], totalDist: directDist };
+  }
+
+  const nodeIds = findShortestNodePath(
+    net.walkNodes,
+    net.walkEdges,
+    startGate,
+    endGate,
+  );
+  const raw: Point2D[] = [safeFrom];
+  for (const id of nodeIds) {
+    const c = net.walkNodes[id];
+    if (c) raw.push([c[0], c[1]]);
+  }
+  raw.push(safeTarget);
+
+  // Prune redundant tiny hops & smooth collinear starts
+  const points: Point2D[] = [];
+  for (const p of raw) {
+    const last = points[points.length - 1];
+    if (!last || distPct(last, p) > 0.35) {
+      points.push(p);
+    }
+  }
+  if (points.length < 2) {
+    points.push(safeTarget);
+  }
+
+  let totalDist = 0;
+  for (let i = 1; i < points.length; i++) {
+    totalDist += distPct(points[i - 1], points[i]);
+  }
+  return { points, totalDist };
+}
+
+export function buildMapNpcEntities(
+  mapId: MapId,
+  config: GameConfigBundle,
+  net?: RoadNetworkDef,
+): WorldNpcEntity[] {
+  const mapLocs = config.locations.filter((l) => l.mapId === mapId);
+  const placedNpcs = new Set<string>();
+  const entities: WorldNpcEntity[] = [];
+
+  for (const npc of config.npcs) {
+    const preferredLocId = NPC_PREFERRED_LOCATION[npc.id]?.[mapId];
+    const hostLoc =
+      mapLocs.find((l) => l.id === preferredLocId && l.npcIds.includes(npc.id)) ??
+      mapLocs.find((l) => l.npcIds.includes(npc.id));
+
+    if (!hostLoc || placedNpcs.has(npc.id)) continue;
+    placedNpcs.add(npc.id);
+
+    const stand = getLocationStandPoint(hostLoc, net);
+    const sameSpotCount = entities.filter((e) => e.locationId === hostLoc.id).length;
+    const xSign = sameSpotCount % 2 === 0 ? -1 : 1;
+    const offsets: Point2D[] = [
+      [xSign * 6.5, 1.5],
+      [-xSign * 6.5, 1.5],
+      [xSign * 8.0, 2.5],
+      [-xSign * 8.0, 2.5],
+      [xSign * 4.8, 3.8],
+      [-xSign * 4.8, 3.8],
+      [xSign * 3.8, 0.8],
+      [0, 4.2],
+    ];
+
+    let npcPos: Point2D = stand;
+    let fallbackPos: Point2D | null = null;
+    for (const [ox, oy] of offsets) {
+      const cand: Point2D = [clamp(stand[0] + ox, 3, 97), clamp(stand[1] + oy, 4, 96)];
+      if (!isHeroPosWalkable(cand, net)) continue;
+      if (!fallbackPos) fallbackPos = cand;
+      const clearOfPlaque = distPct(cand, [hostLoc.x, hostLoc.y]) >= 6.5;
+      const clearOfPeers = entities.every((e) => distPct(cand, [e.x, e.y]) >= 5.0);
+      if (clearOfPlaque && clearOfPeers) {
+        npcPos = cand;
+        break;
+      }
+    }
+    if (npcPos === stand && fallbackPos) {
+      npcPos = fallbackPos;
+    }
+
+    const palette = FACTION_COLORS[npc.faction] ?? FACTION_COLORS.street;
+    entities.push({
+      npc,
+      locationId: hostLoc.id,
+      x: npcPos[0],
+      y: npcPos[1],
+      shirtColor: palette.shirt,
+      accentColor: palette.accent,
+    });
+  }
+
+  return entities;
+}
+
+export function findNearestInteractable(
+  heroPt: Point2D,
+  mapId: MapId,
+  locations: LocationDef[],
+  worldNpcs: WorldNpcEntity[],
+  trashNodes: TrashNode[],
+  canCollectTrash: boolean,
+  net?: RoadNetworkDef,
+): NearbyInteractable | null {
+  const candidates: NearbyInteractable[] = [];
+
+  if (canCollectTrash) {
+    for (const trash of trashNodes) {
+      if (trash.mapId !== mapId) continue;
+      const d = distPct(heroPt, [trash.x, trash.y]);
+      if (d <= 5.6) {
+        candidates.push({
+          kind: 'trash',
+          dist: d - 1.2, // Slight priority when standing right on trash
+          x: trash.x,
+          y: trash.y,
+          trash,
+          prompt: `按 E 拾取「${trash.label}」`,
+        });
+      }
+    }
+  }
+
+  for (const w of worldNpcs) {
+    const d = distPct(heroPt, [w.x, w.y]);
+    if (d <= 4.4) {
+      candidates.push({
+        kind: 'npc',
+        dist: d - 0.5,
+        x: w.x,
+        y: w.y,
+        worldNpc: w,
+        prompt: `按 E 与 ${w.npc.name.split('（')[0]} 交谈`,
+      });
+    }
+  }
+
+  // Edge district boundary road-sign portal
+  if (mapId === 'business' && heroPt[0] >= 94.8) {
+    candidates.push({
+      kind: 'portal',
+      dist: Math.max(0, 98.4 - heroPt[0]),
+      x: 97.5,
+      y: heroPt[1],
+      targetMap: 'living',
+      prompt: '按 E 穿过天桥前往「生活区」',
+    });
+  } else if (mapId === 'living' && heroPt[0] <= 5.2) {
+    candidates.push({
+      kind: 'portal',
+      dist: Math.max(0, heroPt[0] - 1.6),
+      x: 2.5,
+      y: heroPt[1],
+      targetMap: 'business',
+      prompt: '按 E 穿过高架前往「产业区」',
+    });
+  }
+
+  for (const loc of locations) {
+    if (loc.mapId !== mapId) continue;
+    const stand = getLocationStandPoint(loc, net);
+    const dGate = distPct(heroPt, stand);
+    const dBody = distPct(heroPt, [loc.x, loc.y]);
+    const effDist = Math.min(dGate, dBody * 0.72);
+    if (dGate <= 6.2 || dBody <= 9.0) {
+      candidates.push({
+        kind: 'location',
+        dist: effDist,
+        x: stand[0],
+        y: stand[1],
+        location: loc,
+        prompt: `按 E 进入「${loc.name}」`,
+      });
+    }
+  }
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => a.dist - b.dist);
+  return candidates[0];
+}
+
+export function computeCameraTransform(
+  viewportW: number,
+  viewportH: number,
+  heroPt: Point2D,
+  zoom: number,
+): { tx: number; ty: number; scale: number; heroScreenX: number; heroScreenY: number } {
+  const safeW = Math.max(1, viewportW);
+  const safeH = Math.max(1, viewportH);
+  const scale = clamp(zoom, 0.75, 1.5);
+  const scaledW = safeW * scale;
+  const scaledH = safeH * scale;
+  const heroWorldX = (heroPt[0] / 100) * scaledW;
+  const heroWorldY = (heroPt[1] / 100) * scaledH;
+
+  let tx: number;
+  let ty: number;
+  if (scale <= 1) {
+    tx = (safeW - scaledW) * 0.5;
+    ty = (safeH - scaledH) * 0.5;
+  } else {
+    tx = clamp(safeW * 0.5 - heroWorldX, safeW - scaledW, 0);
+    ty = clamp(safeH * 0.5 - heroWorldY, safeH - scaledH, 0);
+  }
+
+  return {
+    tx,
+    ty,
+    scale,
+    heroScreenX: tx + heroWorldX,
+    heroScreenY: ty + heroWorldY,
+  };
+}

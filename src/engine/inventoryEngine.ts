@@ -7,7 +7,24 @@ import type {
   ItemDef,
 } from '../types/game';
 import { clamp, formatMoney, getAgeAndQuarter, getNetWorth } from './formatters';
-import { applyStressDelta } from './stressEngine';
+import {
+  getEffectiveSkillLevel,
+  getEffectiveSkills,
+  getEffectiveStat,
+  getEffectiveStats,
+  getInventoryPassiveModifiers,
+  type InventoryPassiveModifiers,
+} from './itemModifiers';
+import { applyStressDelta, computeStaminaMax } from './stressEngine';
+
+export {
+  getEffectiveSkillLevel,
+  getEffectiveSkills,
+  getEffectiveStat,
+  getEffectiveStats,
+  getInventoryPassiveModifiers,
+};
+export type { InventoryPassiveModifiers };
 
 export const DEFAULT_INVENTORY_STATE: InventoryState = {
   baseCapacity: 12,
@@ -237,8 +254,45 @@ export function buyShopItem(
       },
     };
   }
-  next = appendLog(next, 'info', `购买 ${def.icon}${def.name}（-${formatMoney(def.price)}）。`);
-  return { ok: true, message: `已购买 ${def.name}`, state: next };
+
+  // Apply immediate item effects on acquisition (e.g. reputationDelta, staminaMax boost, fake_id heat risk)
+  const eff = def.effects;
+  if (eff?.reputationDelta) {
+    next = {
+      ...next,
+      stats: {
+        ...next.stats,
+        reputation: clamp(next.stats.reputation + eff.reputationDelta, -100, 100),
+      },
+    };
+  }
+  if (eff?.statsDelta?.stamina || eff?.statsDelta?.physique) {
+    const nextMax = computeStaminaMax(next, config);
+    next = {
+      ...next,
+      stats: {
+        ...next.stats,
+        staminaMax: nextMax,
+        stamina: eff.statsDelta.stamina
+          ? clamp(next.stats.stamina + eff.statsDelta.stamina, 0, nextMax)
+          : next.stats.stamina,
+      },
+    };
+  }
+
+  const effectHints: string[] = [];
+  if (eff?.statsDelta?.charm) effectHints.push(`魅力 +${eff.statsDelta.charm}`);
+  if (eff?.statsDelta?.physique) effectHints.push(`体魄 +${eff.statsDelta.physique}`);
+  if (eff?.statsDelta?.stamina) effectHints.push(`体力上限 +${eff.statsDelta.stamina}`);
+  if (eff?.reputationDelta) effectHints.push(`声望 +${eff.reputationDelta}`);
+  if (eff?.incomeMultiplier && eff.incomeMultiplier > 1) {
+    effectHints.push(`营收 +${Math.round((eff.incomeMultiplier - 1) * 100)}%`);
+  }
+  if (eff?.giftValue) effectHints.push(`送礼好感加成 +${eff.giftValue}`);
+  const hintSuffix = effectHints.length > 0 ? `（${effectHints.join('，')}）` : '';
+
+  next = appendLog(next, 'info', `购买 ${def.icon}${def.name}（-${formatMoney(def.price)}）${hintSuffix}。`);
+  return { ok: true, message: `已购买 ${def.name}${hintSuffix}`, state: next };
 }
 
 export function useInventoryItem(
@@ -250,7 +304,14 @@ export function useInventoryItem(
     return { ok: false, message: '背包中没有该道具', state };
   }
   const def: ItemDef | undefined = config.items.find((i) => i.id === itemId);
-  if (!def || def.category !== 'consumable') {
+  const isSelfUsable =
+    def?.category === 'consumable' ||
+    Boolean(
+      def?.effects?.stressDelta ||
+        def?.effects?.staminaDelta ||
+        def?.effects?.energyDelta,
+    );
+  if (!def || !isSelfUsable) {
     return { ok: false, message: '该道具不可直接消耗使用', state };
   }
 
@@ -325,6 +386,37 @@ export function useInventoryItem(
     return { ok: true, message: '体力 +18', state: next };
   }
 
+  if (def.effects?.stressDelta || def.effects?.staminaDelta || def.effects?.energyDelta) {
+    if (def.effects.stressDelta) {
+      next = applyStressDelta(next, config, def.effects.stressDelta);
+    }
+    if (def.effects.staminaDelta) {
+      next = {
+        ...next,
+        stats: {
+          ...next.stats,
+          stamina: clamp(next.stats.stamina + def.effects.staminaDelta, 0, next.stats.staminaMax),
+        },
+      };
+    }
+    if (def.effects.energyDelta) {
+      next = {
+        ...next,
+        stats: {
+          ...next.stats,
+          energy: next.stats.energy + def.effects.energyDelta,
+        },
+      };
+    }
+    const label = def.id === 'maotai' ? '开了一瓶飞天茅台独酌一口，压力 -15！' : `使用了 ${def.name}`;
+    next = appendLog(next, 'info', label);
+    return {
+      ok: true,
+      message: def.effects.stressDelta ? `压力 ${def.effects.stressDelta}` : `${def.name} 已生效`,
+      state: next,
+    };
+  }
+
   return { ok: false, message: '暂无使用效果', state };
 }
 
@@ -337,7 +429,8 @@ export function sellInventoryCategories(
   const inv = getInventoryState(state);
   const itemMap = new Map(config.items.map((i) => [i.id, i]));
   const hasRefurbish = state.businesses.some((b) => b.routeId === 'phone_refurbish');
-  const craftBonus = 1 + (state.skills.craft ?? 0) * 0.08;
+  const craftLvl = getEffectiveSkillLevel(state, config, 'craft');
+  const craftBonus = 1 + craftLvl * 0.08;
 
   let totalValue = 0;
   let soldCount = 0;
@@ -355,7 +448,7 @@ export function sellInventoryCategories(
     } else if (def.id === 'found_old_phone') {
       unitPrice = Math.round(unitPrice * (hasRefurbish ? 1.45 : craftBonus));
     } else if (def.category === 'trash') {
-      unitPrice = Math.round(unitPrice * (1 + (state.skills.craft ?? 0) * 0.05));
+      unitPrice = Math.round(unitPrice * (1 + craftLvl * 0.05));
     }
     totalValue += unitPrice * slot.quantity;
     soldCount += slot.quantity;

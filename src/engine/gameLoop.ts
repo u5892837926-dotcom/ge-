@@ -141,6 +141,7 @@ export function createNewGame(
       living: startMapId === 'living' ? startLocationId : 'low_residence',
     },
     npcVisitedTurns: {},
+    npcFavorability: {},
     partTimeCountThisTurn: 0,
     partTimeIncomeThisTurn: 0,
     talentIds,

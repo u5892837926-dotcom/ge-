@@ -17,6 +17,11 @@ import {
   getStressHealthState,
 } from './stressEngine';
 import { getInventoryState } from './inventoryEngine';
+import {
+  getEffectiveSkillLevel,
+  getEffectiveStat,
+  getInventoryPassiveModifiers,
+} from './itemModifiers';
 import { getTalentModifiers } from './talentHelpers';
 
 function appendLog(
@@ -177,6 +182,7 @@ export function drawQuarterEvent(
 export function checkChoiceRequirement(
   state: GameState,
   choice: EventChoice,
+  config?: GameConfigBundle,
 ): { ok: boolean; reason?: string } {
   const req: ChoiceRequirement | undefined = choice.require;
   const minCash = req?.minCash ?? choice.costCash;
@@ -191,14 +197,20 @@ export function checkChoiceRequirement(
   }
   if (req?.minSkills) {
     for (const [k, v] of Object.entries(req.minSkills)) {
-      if ((state.skills[k as SkillKey] ?? 0) < (v ?? 0)) {
+      const lvl = config
+        ? getEffectiveSkillLevel(state, config, k as SkillKey)
+        : (state.skills[k as SkillKey] ?? 0);
+      if (lvl < (v ?? 0)) {
         return { ok: false, reason: `需技能 ${k} Lv.${v}` };
       }
     }
   }
   if (req?.minStats) {
     for (const [k, v] of Object.entries(req.minStats)) {
-      if ((state.stats[k as StatKey] ?? 0) < (v ?? 0)) {
+      const statVal = config
+        ? getEffectiveStat(state, config, k as StatKey)
+        : (state.stats[k as StatKey] ?? 0);
+      if (statVal < (v ?? 0)) {
         return { ok: false, reason: `需属性 ${k} ≥ ${v}` };
       }
     }
@@ -218,14 +230,27 @@ export function getChoiceSuccessRate(
   config?: GameConfigBundle,
 ): number | null {
   if (!choice.probability) return null;
+  const invMods = getInventoryPassiveModifiers(state, config);
   let rate = choice.probability.base;
   if (choice.probability.statBonus) {
-    const val = state.stats[choice.probability.statBonus.stat] ?? 50;
+    const val = config
+      ? getEffectiveStat(state, config, choice.probability.statBonus.stat)
+      : (state.stats[choice.probability.statBonus.stat] ?? 50);
     rate += (val - 50) * choice.probability.statBonus.factor;
   }
   if (choice.probability.skillBonus) {
-    const lvl = state.skills[choice.probability.skillBonus.skill] ?? 0;
+    const lvl = config
+      ? getEffectiveSkillLevel(state, config, choice.probability.skillBonus.skill)
+      : (state.skills[choice.probability.skillBonus.skill] ?? 0);
     rate += lvl * choice.probability.skillBonus.factor;
+  }
+  if (
+    invMods.giftValue > 0 &&
+    (choice.probability.statBonus?.stat === 'charm' ||
+      choice.probability.skillBonus?.skill === 'negotiation' ||
+      choice.probability.skillBonus?.skill === 'eloquence')
+  ) {
+    rate += Math.min(0.18, invMods.giftValue * 0.015);
   }
   if (config) {
     const stage = getEffectiveStressModifiers(state, config);
@@ -240,12 +265,17 @@ function applyOutcome(
   outcome: EventOutcome,
 ): GameState {
   const mods = getTalentModifiers(state, config);
+  const invMods = getInventoryPassiveModifiers(state, config);
   let nextCash = state.cash + (outcome.cashDelta ?? 0);
   let nextDebt = Math.max(0, state.debt + (outcome.debtDelta ?? 0));
 
   const nextStats = { ...state.stats };
   if (outcome.staminaDelta) {
-    nextStats.stamina = clamp(nextStats.stamina + outcome.staminaDelta, 0, nextStats.staminaMax);
+    const effStaminaDelta =
+      outcome.staminaDelta < 0 && invMods.hasStabVest
+        ? Math.min(-1, Math.round(outcome.staminaDelta * 0.6))
+        : outcome.staminaDelta;
+    nextStats.stamina = clamp(nextStats.stamina + effStaminaDelta, 0, nextStats.staminaMax);
   }
   if (outcome.energyDelta) {
     nextStats.energy = Math.max(0, nextStats.energy + outcome.energyDelta);
@@ -266,7 +296,7 @@ function applyOutcome(
   if (outcome.heatDelta) {
     const scaled =
       outcome.heatDelta > 0
-        ? Math.round(outcome.heatDelta * mods.heatGainMultiplier)
+        ? Math.round(outcome.heatDelta * mods.heatGainMultiplier * invMods.heatGainMultiplier)
         : outcome.heatDelta;
     nextStats.heat = clamp(nextStats.heat + scaled, 0, 100);
   }
@@ -398,7 +428,7 @@ export function resolveEventChoice(
     return { ok: false, message: '选项不存在', state };
   }
 
-  const check = checkChoiceRequirement(state, choice);
+  const check = checkChoiceRequirement(state, choice, config);
   if (!check.ok) {
     return { ok: false, message: check.reason ?? '条件不足', state };
   }
@@ -418,13 +448,16 @@ export function resolveEventChoice(
 
   let next = applyOutcome(state, config, selectedOutcome);
 
-  // Police check penalty if carrying stolen loot in backpack
-  if (event.id === 'evt_police_warning_visit') {
+  // Police check penalty if carrying stolen loot or fake_id in backpack
+  if (event.id === 'evt_police_warning_visit' || event.category === 'police') {
     const inv = getInventoryState(next);
     const lootIds = new Set(
       config.items.filter((i) => i.category === 'loot').map((i) => i.id),
     );
-    const hasLoot = inv.items.some((s) => lootIds.has(s.itemId) && s.quantity > 0);
+    const hasLoot =
+      event.id === 'evt_police_warning_visit' &&
+      inv.items.some((s) => lootIds.has(s.itemId) && s.quantity > 0);
+    const hasFakeId = inv.items.some((s) => s.itemId === 'fake_id' && s.quantity > 0);
     if (hasLoot) {
       next = {
         ...next,
@@ -442,6 +475,22 @@ export function resolveEventChoice(
         next,
         'risk',
         '【盘查搜身】警方顺带检查了你的随身背包，当场查获未销赃物品并没收，热度暴涨 +12！',
+      );
+    }
+    if (hasFakeId && (!choice.probability || succeeded === false)) {
+      const fakeIdDef = config.items.find((i) => i.id === 'fake_id');
+      const penalty = fakeIdDef?.effects?.heatDelta ?? 5;
+      next = {
+        ...next,
+        stats: {
+          ...next.stats,
+          heat: clamp(next.stats.heat + penalty, 0, 100),
+        },
+      };
+      next = appendLog(
+        next,
+        'risk',
+        `【身份异常】警方核验发现可疑「假身份证」，警觉度飙升（热度 +${penalty}）！`,
       );
     }
   }

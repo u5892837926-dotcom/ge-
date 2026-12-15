@@ -7,6 +7,11 @@ import type {
 } from '../types/game';
 import { clamp, formatMoney, getAgeAndQuarter } from './formatters';
 import { addItemToInventory, hasInventoryItem } from './inventoryEngine';
+import {
+  getEffectiveSkillLevel,
+  getEffectiveStat,
+  getInventoryPassiveModifiers,
+} from './itemModifiers';
 import type { Rng } from './rng';
 import { applyStressDelta, getEffectiveStressModifiers } from './stressEngine';
 
@@ -90,8 +95,8 @@ export function unlockCareer(
   if (cs.careers[careerId].unlocked) {
     return { ok: false, message: `已掌握「${def.name}」职业资格`, state };
   }
-  if (careerId === 'security' && locationId === 'upscale_residence' && state.stats.physique < 12) {
-    return { ok: false, message: '高档居民区物业要求体魄 ≥ 12，可先去低档居民区应聘或健身', state };
+  if (careerId === 'security' && locationId === 'upscale_residence' && getEffectiveStat(state, config, 'physique') < 12) {
+    return { ok: false, message: '高档居民区物业要求体魄 ≥ 12，可先去低档居民区应聘或健身/配装备', state };
   }
   if (state.cash < def.unlockCost) {
     return { ok: false, message: `费用不足（需 ${formatMoney(def.unlockCost)}）`, state };
@@ -173,9 +178,9 @@ export function executeThiefAction(
 
   const rate = clamp(
     baseSuccess +
-      (state.skills.disguise ?? 0) * 0.04 +
-      (state.skills.craft ?? 0) * 0.03 +
-      (state.stats.luck - 50) * 0.003 +
+      getEffectiveSkillLevel(state, config, 'disguise') * 0.04 +
+      getEffectiveSkillLevel(state, config, 'craft') * 0.03 +
+      (getEffectiveStat(state, config, 'luck') - 50) * 0.003 +
       securityFamiliarity +
       lockpickBonus -
       alertPenalty,
@@ -196,6 +201,8 @@ export function executeThiefAction(
 
   const curAlert = cs.theftAlertByZone[targetLocationId] ?? 0;
 
+  const invMods = getInventoryPassiveModifiers(state, config);
+  const effectiveHeatDelta = Math.max(1, Math.round(4 * invMods.heatGainMultiplier));
   if (rng.next() < rate) {
     const lootId =
       targetLocationId === 'upscale_residence'
@@ -217,7 +224,7 @@ export function executeThiefAction(
       careerState: updatedCs,
       stats: {
         ...addRes.state.stats,
-        heat: clamp(addRes.state.stats.heat + 4, 0, 100),
+        heat: clamp(addRes.state.stats.heat + effectiveHeatDelta, 0, 100),
       },
     };
     const lootNote = addRes.ok ? addRes.message : '背包已满，只仓促收了点散碎线索';
@@ -276,18 +283,19 @@ export function executeSecurityPatrol(
   if (cs.activeCareer !== 'security') {
     return { ok: false, message: '需先激活「物业保安」职业', state };
   }
-  if (locationId === 'upscale_residence' && state.stats.physique < 12) {
+  if (locationId === 'upscale_residence' && getEffectiveStat(state, config, 'physique') < 12) {
     return { ok: false, message: '高档小区站岗要求体魄 ≥ 12', state };
   }
   if (state.stats.energy < 1) return { ok: false, message: '精力不足（需 1 AP）', state };
 
   const stage = getEffectiveStressModifiers(state, config);
+  const invMods = getInventoryPassiveModifiers(state, config);
   const stamCost = Math.ceil(10 * stage.staminaCostMultiplier);
   const isUpscale = locationId === 'upscale_residence';
   const basePay = isUpscale ? 6800 : 3600;
   const uniformBonus = hasInventoryItem(state, 'security_uniform') ? 1.15 : 1;
   const lvlMult = 1 + (cs.careers.security.level - 1) * 0.12;
-  const pay = Math.round(basePay * uniformBonus * lvlMult);
+  const pay = Math.round(basePay * uniformBonus * lvlMult * invMods.incomeMultiplier);
 
   let next: GameState = {
     ...state,
@@ -339,15 +347,16 @@ export function executeDeliveryWork(
   if (state.stats.energy < 1) return { ok: false, message: '精力不足（需 1 AP）', state };
 
   const stage = getEffectiveStressModifiers(state, config);
+  const invMods = getInventoryPassiveModifiers(state, config);
   const stamCost = Math.ceil(12 * stage.staminaCostMultiplier);
   const ebikeLvl = state.inventoryState?.ebikeLevel ?? (hasInventoryItem(state, 'ebike_key') ? 1 : 0);
   const ebikeMult = ebikeLvl >= 2 ? 1.65 : ebikeLvl === 1 ? 1.35 : 1;
-  const driveMult = 1 + (state.skills.driving ?? 0) * 0.08;
+  const driveMult = 1 + getEffectiveSkillLevel(state, config, 'driving') * 0.08;
   const lvlMult = 1 + (cs.careers.delivery.level - 1) * 0.1;
 
   const isUpscale = targetZone === 'upscale_residence';
   const basePay = isUpscale ? 4600 : 3200;
-  const pay = Math.round(basePay * ebikeMult * driveMult * lvlMult);
+  const pay = Math.round(basePay * ebikeMult * driveMult * lvlMult * invMods.incomeMultiplier);
 
   let next: GameState = {
     ...state,

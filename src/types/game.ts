@@ -624,6 +624,7 @@ export interface GameState {
   currentLocationId?: string;
   mapLocations?: Record<MapId, string>;
   npcVisitedTurns?: Record<string, number>;
+  npcFavorability?: Record<string, number>;
   partTimeCountThisTurn?: number;
   partTimeIncomeThisTurn?: number;
   talentIds: string[];

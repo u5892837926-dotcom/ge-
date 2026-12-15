@@ -1,21 +1,38 @@
 import React from 'react';
 import type { LocationIconType, RouteCategory } from '../types/game';
 
+const ORIGIN_ACCENT_COLORS: Record<string, string> = {
+  urban_village_youth: '#2ae8dc',
+  small_town_grind: '#38bdf8',
+  demolition_heir: '#ffb703',
+  rich_second_gen: '#ff3e8a',
+  migrant_worker: '#fb923c',
+  night_market_heir: '#f59e0b',
+  scrapyard_heir: '#4ade80',
+  short_drama_extra: '#c084fc',
+  compound_insider: '#60a5fa',
+  mcn_reject: '#ec4899',
+  housekeeper_son: '#14b8a6',
+  thief_apprentice: '#a855f7',
+  gambling_runner: '#ef4444',
+  counterfeit_apprentice: '#818cf8',
+  dock_smuggler_son: '#06b6d4',
+  blackhat_script_kid: '#22c55e',
+};
+
+export function getOriginAccentColor(originId: string): string {
+  return ORIGIN_ACCENT_COLORS[originId] ?? '#2ae8dc';
+}
+
+export type HeroFacing = 'down' | 'up' | 'left' | 'right';
+
 export const ProtagonistSprite: React.FC<{
   originId: string;
   isMoving: boolean;
   wealthTier?: 0 | 1 | 2 | 3;
-}> = ({ originId, isMoving, wealthTier = 0 }) => {
-  const originAccent =
-    originId === 'rich_second_gen'
-      ? '#ff3e8a'
-      : originId === 'small_town_grind'
-        ? '#38bdf8'
-        : originId === 'demolition_heir'
-          ? '#ffb703'
-          : originId === 'migrant_worker'
-            ? '#fb923c'
-            : '#2ae8dc';
+  facing?: HeroFacing;
+}> = ({ originId, isMoving, wealthTier = 0, facing = 'down' }) => {
+  const originAccent = getOriginAccentColor(originId);
 
   // Dress stage: 0 = 摆摊围裙, 1 = 休闲装, 2 = 商务西装, 3 = 大佬风衣
   const coatColor =
@@ -28,10 +45,13 @@ export const ProtagonistSprite: React.FC<{
           : '#334155';
   const trimColor =
     wealthTier === 3 ? '#fbbf24' : wealthTier === 2 ? '#ef4444' : originAccent;
+  const isUp = facing === 'up';
+  const isSide = facing === 'left' || facing === 'right';
+  const flipX = facing === 'left' ? -1 : 1;
 
   return (
     <div
-      className={`map-hero-sprite ${isMoving ? 'walking dashing' : ''} tier-${wealthTier}`}
+      className={`map-hero-sprite ${isMoving ? 'walking dashing' : ''} tier-${wealthTier} facing-${facing}`}
       title="主角当前位置"
     >
       {isMoving && (
@@ -40,7 +60,13 @@ export const ProtagonistSprite: React.FC<{
           <span className="dust-dot d2" />
         </div>
       )}
-      <svg viewBox="0 0 26 30" width="36" height="42" shapeRendering="crispEdges">
+      <svg
+        viewBox="0 0 26 30"
+        width="36"
+        height="42"
+        shapeRendering="crispEdges"
+        style={isSide ? { transform: `scaleX(${flipX})` } : undefined}
+      >
         {/* Ground shadow */}
         <ellipse cx="13" cy="27" rx="8" ry="2" fill="rgba(0,0,0,0.72)" />
         {/* Big Boss golden aura rim for tier 3 */}
@@ -50,11 +76,24 @@ export const ProtagonistSprite: React.FC<{
         {/* Cap for stall tier 0 */}
         {wealthTier === 0 && <rect x="7" y="1" width="12" height="2" fill={originAccent} />}
         {/* Hair */}
-        <rect x="8" y="3" width="10" height="4" fill="#151822" />
-        {/* Face */}
-        <rect x="9" y="7" width="8" height="6" fill="#e5b893" />
-        <rect x="10" y="9" width="2" height="2" fill="#111520" />
-        <rect x="14" y="9" width="2" height="2" fill="#111520" />
+        <rect x="8" y="3" width="10" height={isUp ? '9' : '4'} fill="#151822" />
+        {/* Face (hidden when facing up, shifted eye when side) */}
+        {!isUp && (
+          <>
+            <rect x="9" y="7" width="8" height="6" fill="#e5b893" />
+            {isSide ? (
+              <>
+                <rect x="13" y="9" width="2" height="2" fill="#111520" />
+                <rect x="15" y="11" width="2" height="1" fill="#c6936c" />
+              </>
+            ) : (
+              <>
+                <rect x="10" y="9" width="2" height="2" fill="#111520" />
+                <rect x="14" y="9" width="2" height="2" fill="#111520" />
+              </>
+            )}
+          </>
+        )}
 
         {/* Torso / Coat by wealth tier */}
         <rect x="7" y="13" width="12" height="8" fill={coatColor} />

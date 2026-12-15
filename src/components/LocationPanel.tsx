@@ -534,7 +534,7 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
             {localRoutes.length > 0 && (
               <div className="loc-route-list">
                 {localRoutes.map((route) => {
-                  const check = canStartRoute(state, route);
+                  const check = canStartRoute(state, route, config);
                   return (
                     <div key={route.id} className="pixel-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 5 }}>
                       <div>
@@ -575,7 +575,7 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
             <div className="loc-action-grid">
               {localPartTimes.map((job) => {
                 const check = checkPartTimeRequirements(state, config, job);
-                const estPay = calculatePartTimePay(state, job);
+                const estPay = calculatePartTimePay(state, job, config);
                 return (
                   <div key={job.id} className="pixel-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 6 }}>
                     <div>
@@ -806,6 +806,17 @@ export const LocationPanel: React.FC<LocationPanelProps> = ({
                   tone={activeNpcDlg.npc.faction === 'official' ? 'cyan' : activeNpcDlg.npc.faction === 'underground' ? 'magenta' : 'amber'}
                 />
                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <span
+                      className="tag"
+                      style={{
+                        borderColor: activeNpcDlg.favorability >= 50 ? 'var(--neon-green)' : 'var(--neon-cyan)',
+                        color: activeNpcDlg.favorability >= 50 ? 'var(--neon-green)' : 'var(--neon-cyan)',
+                      }}
+                    >
+                      ♥ 好感 {activeNpcDlg.favorability}/100 · {activeNpcDlg.favorLabel}
+                    </span>
+                  </div>
                   <div style={{ fontSize: 12, color: 'var(--text-primary)' }}>
                     {activeNpcDlg.greeting}
                   </div>

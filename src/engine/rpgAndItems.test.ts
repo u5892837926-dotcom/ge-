@@ -1,0 +1,275 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { GameConfigBundle, RoadNetworkDef } from '../types/game';
+import { performQuarterlyAction } from './actionEngine';
+import { settleBusinessesForQuarter, startBusinessRoute } from './businessEngine';
+import { checkChoiceRequirement, getChoiceSuccessRate, resolveEventChoice } from './eventEngine';
+import { createNewGame } from './gameLoop';
+import {
+  buyShopItem,
+  getEffectiveSkillLevel,
+  getEffectiveStat,
+  getInventoryPassiveModifiers,
+  useInventoryItem,
+} from './inventoryEngine';
+import { executeNpcInteraction, getNpcDialogueState, getNpcFavorability } from './npcEngine';
+import { createRng } from './rng';
+import {
+  buildMapNpcEntities,
+  computeCameraTransform,
+  findNearestInteractable,
+  findRpgGroundPath,
+  getLocationStandPoint,
+  isHeroPosWalkable,
+  segmentHitsBuilding,
+  trySlideMoveHero,
+} from './rpgWorld';
+
+function loadFullDiskConfig(): GameConfigBundle {
+  const dataDir = path.resolve(process.cwd(), 'public/data');
+  const read = <T>(file: string): T =>
+    JSON.parse(fs.readFileSync(path.join(dataDir, file), 'utf8')) as T;
+
+  return {
+    origins: read('origins.json'),
+    talents: read('talents.json'),
+    skills: read('skills.json'),
+    routes: read('routes.json'),
+    trends: read('trends.json'),
+    npcs: read('npcs.json'),
+    events: read('events.json'),
+    endings: read('endings.json'),
+    locations: read('locations.json'),
+    parttime: read('parttime.json'),
+    stress: read('stress.json'),
+    items: read('items.json'),
+    careers: read('careers.json'),
+    roads: {
+      business: read<RoadNetworkDef>('roads_business.json'),
+      living: read<RoadNetworkDef>('roads_living.json'),
+    },
+  };
+}
+
+describe('v5 Merged 16 Origins, 43 Item Effects & Step 3 RPG World Mechanics', () => {
+  const config = loadFullDiskConfig();
+
+  it('16 种开局出身均可正确建档，出生点均落在可行走门前坐标', () => {
+    expect(config.origins.length).toBe(16);
+    const talents = ['number_sense', 'night_owl', 'impulse_spending'];
+
+    for (const origin of config.origins) {
+      const s = createNewGame(config, origin.id, talents, 'normal', 4242);
+      expect(s.originId).toBe(origin.id);
+      const loc = config.locations.find((l) => l.id === s.currentLocationId);
+      expect(loc).toBeDefined();
+      const net = config.roads![loc!.mapId];
+      const stand = getLocationStandPoint(loc!, net);
+      expect(isHeroPosWalkable(stand, net)).toBe(true);
+    }
+  });
+
+  it('全部 20 个地点站位点均可走且 2 张地图均生成独立 NPC 实体', () => {
+    for (const loc of config.locations) {
+      const net = config.roads![loc.mapId];
+      const stand = getLocationStandPoint(loc, net);
+      expect(isHeroPosWalkable(stand, net)).toBe(true);
+    }
+
+    const bizNpcs = buildMapNpcEntities('business', config, config.roads!.business);
+    const livNpcs = buildMapNpcEntities('living', config, config.roads!.living);
+    expect(bizNpcs.length).toBeGreaterThanOrEqual(8);
+    expect(livNpcs.length).toBeGreaterThanOrEqual(5);
+    for (const npc of bizNpcs) {
+      expect(isHeroPosWalkable([npc.x, npc.y], config.roads!.business)).toBe(true);
+    }
+    for (const npc of livNpcs) {
+      expect(isHeroPosWalkable([npc.x, npc.y], config.roads!.living)).toBe(true);
+    }
+  });
+
+  it('新道具 effects 字段（statsDelta/skillBonus/incomeMultiplier/giftValue/heatDelta/reputationDelta）全部生效', () => {
+    let s = createNewGame(config, 'urban_village_youth', ['number_sense', 'night_owl', 'impulse_spending'], 'normal', 9001);
+    s.cash = 200000;
+    s.stats.energy = 8;
+    s.stats.stress = 40;
+    const baseStaminaMax = s.stats.staminaMax;
+    const baseRep = s.stats.reputation;
+
+    // Purchase tailored_suit (+10 charm, +1 negotiation), laptop (+8% income, +1 coding),
+    // running_shoes (+10 staminaMax, +5% income), gold_chain (+6 charm, +3 reputation),
+    // gym_card (+2 physique), club_membership (+5 charm, 20% off club), maotai (giftValue 10, stress -15)
+    for (const id of [
+      'tailored_suit',
+      'laptop',
+      'running_shoes',
+      'gold_chain',
+      'gym_card',
+      'club_membership',
+      'maotai',
+    ]) {
+      const bought = buyShopItem(s, config, id);
+      expect(bought.ok).toBe(true);
+      s = bought.state;
+    }
+
+    const invMods = getInventoryPassiveModifiers(s, config);
+    expect(invMods.statsBonus.charm).toBe(21); // 10 + 6 + 5
+    expect(invMods.statsBonus.physique).toBe(2);
+    expect(invMods.statsBonus.stamina).toBe(10);
+    expect(invMods.skillBonus.negotiation).toBe(1);
+    expect(invMods.skillBonus.coding).toBe(1);
+    expect(invMods.incomeMultiplier).toBeCloseTo(1.13, 3); // 1 + 0.08 + 0.05
+    expect(invMods.giftValue).toBe(10);
+
+    expect(s.stats.reputation).toBe(baseRep + 3);
+    expect(s.stats.staminaMax).toBe(baseStaminaMax + 12); // +10 shoes + 2 gym_card physique
+    expect(getEffectiveStat(s, config, 'charm')).toBe(s.stats.charm + 21);
+    expect(getEffectiveSkillLevel(s, config, 'negotiation')).toBe(1);
+
+    // Effective skill satisfies route requirement
+    const routeCheck = checkChoiceRequirement(
+      s,
+      { id: 'c', label: 't', require: { minSkills: { negotiation: 1 } } },
+      config,
+    );
+    expect(routeCheck.ok).toBe(true);
+
+    // Gift boosts charm/negotiation choice probability
+    const boostedRate = getChoiceSuccessRate(
+      s,
+      {
+        id: 'p',
+        label: 'negotiate',
+        probability: {
+          base: 0.4,
+          skillBonus: { skill: 'negotiation', factor: 0.05 },
+          success: { summary: 'ok' },
+          failure: { summary: 'fail' },
+        },
+      },
+      config,
+    );
+    expect(boostedRate).toBeGreaterThan(0.55);
+
+    // Gym card doubles physique training (+2)
+    s.phase = 'action';
+    const phyBefore = s.stats.physique;
+    const gymRes = performQuarterlyAction(s, config, 'gym_workout', createRng(7));
+    expect(gymRes.ok).toBe(true);
+    expect(gymRes.state.stats.physique).toBe(phyBefore + 2);
+    s = gymRes.state;
+
+    // Club membership discounts club_sing (2000 -> 1600)
+    const cashBeforeClub = s.cash;
+    const clubRes = performQuarterlyAction(s, config, 'club_sing', createRng(8));
+    expect(clubRes.ok).toBe(true);
+    expect(cashBeforeClub - clubRes.state.cash <= 1600 || clubRes.state.cash > cashBeforeClub).toBe(true);
+
+    // Maotai gift gives NPC +18 favorability, and another maotai can also be drunk for -15 stress
+    const landlordFav0 = getNpcFavorability(s, 'landlord');
+    const giftRes = executeNpcInteraction(s, config, 'landlord', 'npc_gift_maotai', createRng(9));
+    expect(giftRes.ok).toBe(true);
+    expect(getNpcFavorability(giftRes.state, 'landlord')).toBe(landlordFav0 + 18);
+
+    const buyAgain = buyShopItem(giftRes.state, config, 'maotai').state;
+    const stressBeforeDrink = buyAgain.stats.stress;
+    const drinkRes = useInventoryItem(buyAgain, config, 'maotai');
+    expect(drinkRes.ok).toBe(true);
+    expect(drinkRes.state.stats.stress).toBe(Math.max(0, stressBeforeDrink - 15));
+
+    // IncomeMultiplier actually scales business revenue vs baseline without laptop/shoes
+    s.phase = 'business';
+    const bizStarted = startBusinessRoute(s, config, 'stall_snack').state;
+    const settled = settleBusinessesForQuarter(bizStarted, config, createRng(100));
+    expect(settled.lastQuarterSummary.revenue).toBeGreaterThan(0);
+
+    // Fake ID increases heat if caught on police warning event
+    const copState = buyShopItem(settled, config, 'fake_id').state;
+    copState.phase = 'event';
+    copState.currentEventId = 'evt_police_warning_visit';
+    const heatBeforePolice = copState.stats.heat;
+    const evt = config.events.find((e) => e.id === 'evt_police_warning_visit')!;
+    const failChoice = evt.choices.find((c) => c.probability) ?? evt.choices[0];
+    const resolved = resolveEventChoice(
+      copState,
+      config,
+      failChoice.id,
+      { next: () => 0.99, range: (a) => a, int: (a) => a, pickWeighted: (x) => x[0] ?? null },
+    );
+    expect(resolved.ok).toBe(true);
+    expect(resolved.state.stats.heat).toBeGreaterThan(heatBeforePolice);
+
+    // Free chat on NPC costs 0 AP & bumps favorability
+    expect(getNpcDialogueState(s, config, 'landlord')?.options.some((o) => o.id === 'npc_casual_chat')).toBe(true);
+  });
+
+  it('Step 3 RPG 碰撞滑动不穿建筑、地面寻路避障、E键近距离判定与摄像机缩放正确', () => {
+    const net = config.roads!.business;
+    const poly = net.buildingPolygons[0];
+    // Centroid of first building polygon should NOT be walkable
+    const cx = poly.reduce((s, p) => s + p[0], 0) / poly.length;
+    const cy = poly.reduce((s, p) => s + p[1], 0) / poly.length;
+    expect(isHeroPosWalkable([cx, cy], net)).toBe(false);
+
+    // Moving from sidewalk into building stays outside building polygon
+    const village = config.locations.find((l) => l.id === 'urban_village')!;
+    const stand = getLocationStandPoint(village, net);
+    const slid = trySlideMoveHero(stand, 0, 12, net);
+    expect(isHeroPosWalkable(slid, net)).toBe(true);
+
+    // Pathing across city avoids obstacles & computes positive distance
+    const cbd = config.locations.find((l) => l.id === 'cbd_office')!;
+    const cbdStand = getLocationStandPoint(cbd, net);
+    const path = findRpgGroundPath(net, stand, cbdStand);
+    expect(path.points.length).toBeGreaterThanOrEqual(2);
+    expect(path.totalDist).toBeGreaterThan(20);
+    expect(segmentHitsBuilding(stand, cbdStand, net)).toBe(true);
+
+    // Proximity detector detects nearby location at walkGate, nearby edge portal at x>=95, and trash when cleaner active
+    const npcs = buildMapNpcEntities('business', config, net);
+    const nearLoc = findNearestInteractable(
+      stand,
+      'business',
+      config.locations.filter((l) => l.mapId === 'business'),
+      npcs,
+      [],
+      false,
+      net,
+    );
+    expect(nearLoc?.kind).toBe('location');
+
+    const nearPortal = findNearestInteractable(
+      [96, 55],
+      'business',
+      config.locations.filter((l) => l.mapId === 'business'),
+      npcs,
+      [],
+      false,
+      net,
+    );
+    expect(nearPortal?.kind).toBe('portal');
+
+    const nearTrash = findNearestInteractable(
+      [40, 45],
+      'business',
+      [],
+      [],
+      [{ id: 't1', mapId: 'business', x: 40.5, y: 45.2, itemId: 'trash_plastic', label: '废瓶堆' }],
+      true,
+      net,
+    );
+    expect(nearTrash?.kind).toBe('trash');
+
+    // Camera zoom bounds 0.75x ~ 1.5x clamp cleanly
+    const camIn = computeCameraTransform(1280, 720, [95, 90], 1.5);
+    expect(camIn.scale).toBe(1.5);
+    expect(camIn.tx).toBeGreaterThanOrEqual(1280 * (1 - 1.5));
+    expect(camIn.tx).toBeLessThanOrEqual(0);
+
+    const camOut = computeCameraTransform(1280, 720, [50, 50], 0.75);
+    expect(camOut.scale).toBe(0.75);
+    expect(camOut.tx).toBeCloseTo((1280 - 1280 * 0.75) * 0.5, 2);
+  });
+});

@@ -6,6 +6,11 @@ import type {
   StatKey,
 } from '../types/game';
 import { clamp, formatMoney, getAgeAndQuarter } from './formatters';
+import {
+  getEffectiveSkills,
+  getEffectiveStats,
+  getInventoryPassiveModifiers,
+} from './itemModifiers';
 import type { Rng } from './rng';
 import {
   applyStressDelta,
@@ -62,9 +67,12 @@ export function checkPartTimeRequirements(
     physique: '体魄',
   };
 
+  const effSkills = getEffectiveSkills(state, config);
+  const effStats = getEffectiveStats(state, config);
+
   if (job.requirements?.minSkills) {
     for (const [k, v] of Object.entries(job.requirements.minSkills)) {
-      if ((state.skills[k as SkillKey] ?? 0) < (v ?? 0)) {
+      if ((effSkills[k as SkillKey] ?? 0) < (v ?? 0)) {
         const label = skillMap.get(k as SkillKey) ?? k;
         return { ok: false, reason: `需${label} Lv.${v}` };
       }
@@ -72,7 +80,7 @@ export function checkPartTimeRequirements(
   }
   if (job.requirements?.minStats) {
     for (const [k, v] of Object.entries(job.requirements.minStats)) {
-      if ((state.stats[k as StatKey] ?? 0) < (v ?? 0)) {
+      if ((effStats[k as StatKey] ?? 0) < (v ?? 0)) {
         const label = statLabels[k as StatKey] ?? k;
         return { ok: false, reason: `需${label} ≥ ${v}` };
       }
@@ -81,13 +89,22 @@ export function checkPartTimeRequirements(
   return { ok: true };
 }
 
-export function calculatePartTimePay(state: GameState, job: PartTimeDef): number {
-  if (!job.scaling) return job.basePay;
+export function calculatePartTimePay(
+  state: GameState,
+  job: PartTimeDef,
+  config?: GameConfigBundle,
+): number {
+  const invMods = getInventoryPassiveModifiers(state, config);
+  const effSkills = getEffectiveSkills(state, config);
+  const effStats = getEffectiveStats(state, config);
+  if (!job.scaling) return Math.round(job.basePay * invMods.incomeMultiplier);
   const val =
     job.scaling.type === 'skill'
-      ? (state.skills[job.scaling.key as SkillKey] ?? 0)
-      : (state.stats[job.scaling.key as StatKey] ?? 0);
-  return Math.round(job.basePay * (1 + val * job.scaling.perPointMultiplier));
+      ? (effSkills[job.scaling.key as SkillKey] ?? 0)
+      : (effStats[job.scaling.key as StatKey] ?? 0);
+  return Math.round(
+    job.basePay * (1 + val * job.scaling.perPointMultiplier) * invMods.incomeMultiplier,
+  );
 }
 
 export function performPartTimeJob(
@@ -109,7 +126,7 @@ export function performPartTimeJob(
 
   const stage = getEffectiveStressModifiers(state, config);
   const staminaCost = Math.ceil(job.staminaCost * stage.staminaCostMultiplier);
-  const pay = calculatePartTimePay(state, job);
+  const pay = calculatePartTimePay(state, job, config);
 
   let next: GameState = {
     ...state,

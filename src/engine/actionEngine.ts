@@ -10,6 +10,11 @@ import {
   getStressHealthState,
 } from './stressEngine';
 import { getInventoryState } from './inventoryEngine';
+import {
+  getEffectiveSkillLevel,
+  getEffectiveStat,
+  getInventoryPassiveModifiers,
+} from './itemModifiers';
 import { getTalentModifiers } from './talentHelpers';
 
 export type { QuarterlyActionType };
@@ -71,6 +76,7 @@ export function performQuarterlyAction(
       : (skillIdOrOpts ?? {});
 
   const mods = getTalentModifiers(state, config);
+  const invMods = getInventoryPassiveModifiers(state, config);
   const stressStage = getEffectiveStressModifiers(state, config);
   const scaleStamina = (cost: number) =>
     Math.ceil(cost * stressStage.staminaCostMultiplier);
@@ -102,7 +108,7 @@ export function performQuarterlyAction(
         return { ok: false, message: `进修费用不足（需 ${formatMoney(cost)}）`, state };
       }
       const bonusChance = clamp(
-        (state.stats.intelligence / 100) * 0.25 * mods.skillGainMultiplier,
+        (getEffectiveStat(state, config, 'intelligence') / 100) * 0.25 * mods.skillGainMultiplier,
         0,
         0.5,
       );
@@ -131,10 +137,11 @@ export function performQuarterlyAction(
       if (state.cash < cost) {
         return { ok: false, message: `社交饭局至少需要 ${formatMoney(cost)}`, state };
       }
-      const charmFactor = 1 + state.stats.charm / 100;
+      const charmFactor = 1 + getEffectiveStat(state, config, 'charm') / 100;
       const repGain = Math.max(
         2,
-        Math.round((4 + rng.int(0, 3)) * charmFactor * mods.reputationGainMultiplier),
+        Math.round((4 + rng.int(0, 3)) * charmFactor * mods.reputationGainMultiplier) +
+          Math.floor(invMods.giftValue / 5),
       );
       const heatDrop = state.stats.heat > 10 && rng.next() < 0.4 ? -3 : 0;
       next = {
@@ -158,8 +165,12 @@ export function performQuarterlyAction(
     }
 
     case 'market_run': {
-      const hustleCash =
-        rng.int(1200, 3200) + state.skills.eloquence * 350 + state.skills.marketing * 350;
+      const hustleCash = Math.round(
+        (rng.int(1200, 3200) +
+          getEffectiveSkillLevel(state, config, 'eloquence') * 350 +
+          getEffectiveSkillLevel(state, config, 'marketing') * 350) *
+          invMods.incomeMultiplier,
+      );
       const businesses = next.businesses.map((b) => ({
         ...b,
         wordOfMouth: clamp(b.wordOfMouth + 4, 0, 100),
@@ -187,7 +198,7 @@ export function performQuarterlyAction(
       if (state.cash < cost) {
         return { ok: false, message: `低调公关/压热度需 ${formatMoney(cost)}`, state };
       }
-      const heatDrop = 10 + state.skills.disguise * 2 + rng.int(0, 4);
+      const heatDrop = 10 + getEffectiveSkillLevel(state, config, 'disguise') * 2 + rng.int(0, 4);
       next = {
         ...next,
         cash: next.cash - cost,
@@ -283,10 +294,11 @@ export function performQuarterlyAction(
       next = applyStressDelta(next, config, -12);
       next.stats.stamina = clamp(next.stats.stamina + 8, 0, next.stats.staminaMax);
       const gained: string[] = [];
-      if (rng.next() < 0.45) {
-        next.stats.physique = clamp(next.stats.physique + 1, 0, 100);
+      const physGain = invMods.hasGymCard ? 2 : 1;
+      if (invMods.hasGymCard || rng.next() < 0.45) {
+        next.stats.physique = clamp(next.stats.physique + physGain, 0, 100);
         next.stats.staminaMax = computeStaminaMax(next, config);
-        gained.push('体魄 +1');
+        gained.push(`体魄 +${physGain}`);
       }
       if (rng.next() < 0.3) {
         next.stats.charm = clamp(next.stats.charm + 1, 0, 100);
@@ -302,13 +314,14 @@ export function performQuarterlyAction(
       if (state.cash < fee) {
         return { ok: false, message: `商业街健身私教课需 ${formatMoney(fee)}`, state };
       }
+      const physGain = invMods.hasGymCard ? 2 : 1;
       next = {
         ...next,
         cash: next.cash - fee,
         stats: {
           ...next.stats,
           stamina: clamp(next.stats.stamina - scaleStamina(6), 0, next.stats.staminaMax),
-          physique: clamp(next.stats.physique + 1, 0, 100),
+          physique: clamp(next.stats.physique + physGain, 0, 100),
         },
       };
       next.stats.staminaMax = computeStaminaMax(next, config);
@@ -316,9 +329,9 @@ export function performQuarterlyAction(
       next = appendLog(
         next,
         'info',
-        `在商业街健身房上了一季私教课（-${formatMoney(fee)}），体魄稳步 +1，压力 -8。`,
+        `在商业街健身房上了一季私教课（-${formatMoney(fee)}），体魄${invMods.hasGymCard ? '年卡翻倍 ' : '稳步 '}+${physGain}，压力 -8。`,
       );
-      return { ok: true, message: '健身房特训完成：体魄 +1，压力 -8', state: next };
+      return { ok: true, message: `健身房特训完成：体魄 +${physGain}，压力 -8`, state: next };
     }
 
     case 'bar_drink': {
@@ -346,7 +359,8 @@ export function performQuarterlyAction(
     }
 
     case 'club_sing': {
-      const fee = 2000;
+      const fee = invMods.hasClubMembership ? 1600 : 2000;
+      const stressDrop = invMods.hasClubMembership ? -24 : -20;
       if (state.cash < fee) {
         return { ok: false, message: `会所 K 歌社交局需 ${formatMoney(fee)}`, state };
       }
@@ -359,15 +373,15 @@ export function performQuarterlyAction(
           stamina: clamp(next.stats.stamina - scaleStamina(4), 0, next.stats.staminaMax),
         },
       };
-      next = applyStressDelta(next, config, -20);
+      next = applyStressDelta(next, config, stressDrop);
       let note = '';
       if (rng.next() < 0.3) {
         next.cash += 3500;
         next.stats.reputation = clamp(next.stats.reputation + 3, -100, 100);
         note = '，包厢里顺手谈成一笔大客户单子（回款 +¥3,500）';
       }
-      next = appendLog(next, 'info', `在霓虹会所唱歌放松（-${formatMoney(fee)}），压力 -20、魅力 +2${note}。`);
-      return { ok: true, message: `会所欢唱减压 -20${note}`, state: next };
+      next = appendLog(next, 'info', `在霓虹会所唱歌放松（-${formatMoney(fee)}），压力 ${stressDrop}、魅力 +2${note}。`);
+      return { ok: true, message: `会所欢唱减压 ${stressDrop}${note}`, state: next };
     }
 
     case 'club_special': {
@@ -395,9 +409,10 @@ export function performQuarterlyAction(
           specialServiceCount: sh.specialServiceCount + 1,
         },
       };
-      next = applyStressDelta(next, config, -d.specialStressDrop);
+      const extraDrop = invMods.hasClubMembership ? 4 : 0;
+      next = applyStressDelta(next, config, -(d.specialStressDrop + extraDrop));
 
-      const notes: string[] = [`压力 -${d.specialStressDrop}`, `热度 +${d.specialHeatDelta}`];
+      const notes: string[] = [`压力 -${d.specialStressDrop + extraDrop}`, `热度 +${d.specialHeatDelta}`];
 
       // 1. 扫黄风波
       if (rng.next() < d.specialRaidChance) {

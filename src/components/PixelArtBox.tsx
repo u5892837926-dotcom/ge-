@@ -18,6 +18,23 @@ const TONE_PALETTE: Record<NonNullable<PixelArtBoxProps['tone']>, [string, strin
   green: ['#4ade80', '#0f3620'],
 };
 
+export const KNOWN_RASTER_PORTRAITS = new Set<string>([
+  'portraits/protagonist/urban_village_youth',
+  'portraits/protagonist/small_town_grind',
+  'portraits/protagonist/demolition_heir',
+  'portraits/npcs/debt_collector',
+  'portraits/npcs/landlord',
+  'portraits/npcs/old_classmate',
+  'portraits/npcs/partner',
+  'portraits/npcs/reporter',
+  'portraits/npcs/rights_leader',
+  'portraits/npcs/rival',
+]);
+
+export function hasRasterPortrait(assetKey: string): boolean {
+  return KNOWN_RASTER_PORTRAITS.has(assetKey);
+}
+
 interface CharSpriteSpec {
   skyBg: string;
   leftGlow: string;
@@ -28,7 +45,21 @@ interface CharSpriteSpec {
   coat: string;
   coatShade: string;
   shirt: string;
-  accessory?: 'glasses' | 'sunglasses' | 'cop_cap' | 'flat_cap' | 'helmet' | 'pen' | 'gold_chain' | 'teacup' | 'scar' | 'apron' | 'trench' | 'milktea';
+  accessory?:
+    | 'glasses'
+    | 'sunglasses'
+    | 'cop_cap'
+    | 'flat_cap'
+    | 'helmet'
+    | 'pen'
+    | 'gold_chain'
+    | 'teacup'
+    | 'scar'
+    | 'apron'
+    | 'trench'
+    | 'milktea'
+    | 'camera'
+    | 'headset';
   smirk?: 'stern' | 'smile' | 'smug';
 }
 
@@ -176,6 +207,149 @@ const CHAR_SPECS: Record<string, CharSpriteSpec> = {
     accessory: 'apron',
     smirk: 'stern',
   },
+  'portraits/protagonist/night_market_heir': {
+    skyBg: '#1c1008',
+    leftGlow: '#fbbf24',
+    rightGlow: '#ff3e8a',
+    skin: '#dfad84',
+    skinShade: '#b4815a',
+    hair: '#1b1817',
+    coat: '#9a3412',
+    coatShade: '#7c2d12',
+    shirt: '#fef3c7',
+    accessory: 'apron',
+    smirk: 'smile',
+  },
+  'portraits/protagonist/scrapyard_heir': {
+    skyBg: '#0f1712',
+    leftGlow: '#4ade80',
+    rightGlow: '#f59e0b',
+    skin: '#d6a27b',
+    skinShade: '#a6744e',
+    hair: '#27272a',
+    coat: '#3f6212',
+    coatShade: '#365314',
+    shirt: '#475569',
+    accessory: 'helmet',
+    smirk: 'smug',
+  },
+  'portraits/protagonist/short_drama_extra': {
+    skyBg: '#190b24',
+    leftGlow: '#c084fc',
+    rightGlow: '#ff3e8a',
+    skin: '#ebc09b',
+    skinShade: '#c6936c',
+    hair: '#2e1065',
+    coat: '#4c1d95',
+    coatShade: '#2e1065',
+    shirt: '#f8fafc',
+    accessory: 'sunglasses',
+    smirk: 'smile',
+  },
+  'portraits/protagonist/compound_insider': {
+    skyBg: '#0b1220',
+    leftGlow: '#38bdf8',
+    rightGlow: '#94a3b8',
+    skin: '#e5b790',
+    skinShade: '#ba8964',
+    hair: '#171b26',
+    coat: '#1e293b',
+    coatShade: '#0f172a',
+    shirt: '#e2e8f0',
+    accessory: 'glasses',
+    smirk: 'stern',
+  },
+  'portraits/protagonist/mcn_reject': {
+    skyBg: '#1b0b1a',
+    leftGlow: '#ff3e8a',
+    rightGlow: '#2ae8dc',
+    skin: '#ecc29f',
+    skinShade: '#c39470',
+    hair: '#3b0764',
+    coat: '#be185d',
+    coatShade: '#831843',
+    shirt: '#1e293b',
+    accessory: 'camera',
+    smirk: 'smile',
+  },
+  'portraits/protagonist/housekeeper_son': {
+    skyBg: '#0a181b',
+    leftGlow: '#2ae8dc',
+    rightGlow: '#38bdf8',
+    skin: '#e0b28c',
+    skinShade: '#b5845f',
+    hair: '#1b1d26',
+    coat: '#0f766e',
+    coatShade: '#134e4a',
+    shirt: '#f1f5f9',
+    accessory: 'pen',
+    smirk: 'smile',
+  },
+  'portraits/protagonist/thief_apprentice': {
+    skyBg: '#090b12',
+    leftGlow: '#a855f7',
+    rightGlow: '#2ae8dc',
+    skin: '#d2a27d',
+    skinShade: '#a17350',
+    hair: '#18181b',
+    coat: '#18181b',
+    coatShade: '#09090b',
+    shirt: '#3f3f46',
+    accessory: 'flat_cap',
+    smirk: 'smug',
+  },
+  'portraits/protagonist/gambling_runner': {
+    skyBg: '#19080c',
+    leftGlow: '#ef4444',
+    rightGlow: '#ffb703',
+    skin: '#dcab82',
+    skinShade: '#ad7c55',
+    hair: '#1c1917',
+    coat: '#7f1d1d',
+    coatShade: '#450a0a',
+    shirt: '#0f172a',
+    accessory: 'sunglasses',
+    smirk: 'stern',
+  },
+  'portraits/protagonist/counterfeit_apprentice': {
+    skyBg: '#0e1022',
+    leftGlow: '#818cf8',
+    rightGlow: '#ffb703',
+    skin: '#dfc0a0',
+    skinShade: '#b08e6e',
+    hair: '#1e1b4b',
+    coat: '#312e81',
+    coatShade: '#1e1b4b',
+    shirt: '#cbd5e1',
+    accessory: 'glasses',
+    smirk: 'smug',
+  },
+  'portraits/protagonist/dock_smuggler_son': {
+    skyBg: '#081620',
+    leftGlow: '#06b6d4',
+    rightGlow: '#3b82f6',
+    skin: '#cf9e76',
+    skinShade: '#9f704b',
+    hair: '#0f172a',
+    coat: '#164e63',
+    coatShade: '#083344',
+    shirt: '#1e293b',
+    accessory: 'scar',
+    smirk: 'stern',
+  },
+  'portraits/protagonist/blackhat_script_kid': {
+    skyBg: '#06120c',
+    leftGlow: '#4ade80',
+    rightGlow: '#2ae8dc',
+    skin: '#e6c4a4',
+    skinShade: '#b89474',
+    hair: '#0f172a',
+    coat: '#111827',
+    coatShade: '#030712',
+    shirt: '#065f46',
+    accessory: 'headset',
+    smirk: 'smug',
+  },
 };
 
 function buildCharacterPixelSvg(
@@ -280,6 +454,28 @@ function buildCharacterPixelSvg(
       '<rect x="42" y="50" width="8" height="2" fill="#f43f5e"/>',
       '<rect x="45" y="44" width="2" height="6" fill="#2ae8dc"/>',
     );
+  } else if (s.accessory === 'sunglasses') {
+    extraHead.push(
+      '<rect x="22" y="24" width="8" height="5" fill="#090d16" stroke="#fbbf24" stroke-width="1"/>',
+      '<rect x="34" y="24" width="8" height="5" fill="#090d16" stroke="#fbbf24" stroke-width="1"/>',
+      '<rect x="30" y="26" width="4" height="1" fill="#fbbf24"/>',
+      '<rect x="23" y="25" width="3" height="1" fill="#38bdf8" opacity="0.7"/>',
+      '<rect x="35" y="25" width="3" height="1" fill="#38bdf8" opacity="0.7"/>',
+    );
+  } else if (s.accessory === 'camera') {
+    extraBody.push(
+      '<rect x="24" y="49" width="16" height="11" fill="#18181b" stroke="#2ae8dc" stroke-width="1"/>',
+      '<rect x="29" y="51" width="6" height="6" fill="#38bdf8"/>',
+      '<rect x="30" y="52" width="4" height="4" fill="#0f172a"/>',
+    );
+  } else if (s.accessory === 'headset') {
+    extraHead.push(
+      '<rect x="17" y="11" width="30" height="3" fill="#4ade80"/>',
+      '<rect x="16" y="22" width="4" height="9" fill="#22c55e"/>',
+      '<rect x="44" y="22" width="4" height="9" fill="#22c55e"/>',
+      '<rect x="22" y="24" width="8" height="5" fill="#052e16" stroke="#4ade80" stroke-width="1"/>',
+      '<rect x="34" y="24" width="8" height="5" fill="#052e16" stroke="#4ade80" stroke-width="1"/>',
+    );
   }
 
   const mouthSvg =
@@ -328,6 +524,18 @@ function buildCharacterPixelSvg(
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
+export function resolvePortraitSrc(
+  assetKey: string,
+  label: string,
+  tone: NonNullable<PixelArtBoxProps['tone']> = 'cyan',
+): string {
+  if (hasRasterPortrait(assetKey)) {
+    return `./assets/${assetKey}.png`;
+  }
+  const [accent, bg] = TONE_PALETTE[tone];
+  return buildCharacterPixelSvg(assetKey, label, accent, bg);
+}
+
 export const PixelArtBox: React.FC<PixelArtBoxProps> = ({
   assetKey,
   label,
@@ -345,9 +553,10 @@ export const PixelArtBox: React.FC<PixelArtBoxProps> = ({
   }, [assetKey]);
 
   const [accent, bg] = TONE_PALETTE[tone];
-  const src = imgFailed
-    ? buildCharacterPixelSvg(assetKey, label, accent, bg)
-    : `./assets/${assetKey}.png`;
+  const src =
+    imgFailed || !hasRasterPortrait(assetKey)
+      ? buildCharacterPixelSvg(assetKey, label, accent, bg)
+      : `./assets/${assetKey}.png`;
 
   return (
     <div
