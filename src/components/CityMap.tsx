@@ -8,11 +8,18 @@ import type {
   QuarterlyActionType,
   SkillKey,
 } from '../types/game';
+import { pixelAudio } from '../engine/audio';
 import { getCareerState } from '../engine/careerEngine';
 import { formatMoney, getAgeAndQuarter } from '../engine/formatters';
 import { getMoveDurationMs, type AnimationSpeed } from '../engine/settings';
 import { getEffectiveEnergyMax } from '../engine/stressEngine';
 import {
+  getLocationActionBadges,
+  getWealthStage,
+  isRainyQuarter,
+} from '../engine/visualMeta';
+import {
+  AmbientWalkerSprite,
   BusinessBuildingSprite,
   DistrictBadgeIcon,
   PoliceCarSprite,
@@ -57,11 +64,52 @@ interface CityMapProps {
 }
 
 const SEASON_THEMES: Record<number, { name: string; className: string }> = {
-  1: { name: '春夜·微雨霓虹', className: 'season-q1' },
+  1: { name: '春夜·湿润霓虹', className: 'season-q1' },
   2: { name: '夏夜·炽热霓虹', className: 'season-q2' },
   3: { name: '秋夜·琥珀街灯', className: 'season-q3' },
   4: { name: '冬夜·冷冽深巷', className: 'season-q4' },
 };
+
+const AMBIENT_WALKERS_BY_MAP: Record<
+  MapId,
+  Array<{ id: string; cls: string; color: string }>
+> = {
+  business: [
+    { id: 'bw1', cls: 'walker-a', color: '#2ae8dc' },
+    { id: 'bw2', cls: 'walker-b', color: '#ffb703' },
+    { id: 'bw3', cls: 'walker-c', color: '#ff3e8a' },
+    { id: 'bw4', cls: 'walker-d', color: '#4ade80' },
+  ],
+  living: [
+    { id: 'lw1', cls: 'walker-b', color: '#38bdf8' },
+    { id: 'lw2', cls: 'walker-a', color: '#fb923c' },
+    { id: 'lw3', cls: 'walker-c', color: '#a855f7' },
+    { id: 'lw4', cls: 'walker-d', color: '#facc15' },
+  ],
+};
+
+const TRAFFIC_STREAKS = [
+  { id: 't1', cls: 'car-h1' },
+  { id: 't2', cls: 'car-h2' },
+  { id: 't3', cls: 'car-v1' },
+  { id: 't4', cls: 'car-v2' },
+];
+
+const NEON_SIGNS = [
+  { id: 'n1', left: '16%', top: '34%', color: '#ff3e8a' },
+  { id: 'n2', left: '42%', top: '26%', color: '#2ae8dc' },
+  { id: 'n3', left: '68%', top: '30%', color: '#ffb703' },
+  { id: 'n4', left: '28%', top: '66%', color: '#4ade80' },
+  { id: 'n5', left: '78%', top: '62%', color: '#ff3e8a' },
+];
+
+const STREET_LAMPS = [
+  { id: 'l1', left: '22%', top: '48%' },
+  { id: 'l2', left: '49%', top: '48%' },
+  { id: 'l3', left: '74%', top: '48%' },
+  { id: 'l4', left: '35%', top: '76%' },
+  { id: 'l5', left: '63%', top: '76%' },
+];
 
 export const CityMap: React.FC<CityMapProps> = ({
   state,
@@ -99,6 +147,7 @@ export const CityMap: React.FC<CityMapProps> = ({
   const effectiveEnergyMax = getEffectiveEnergyMax(state, config);
   const origin = config.origins.find((o) => o.id === state.originId);
   const cs = getCareerState(state);
+  const wealthStage = getWealthStage(state);
 
   const activeMapId: MapId = state.activeMapId ?? origin?.startMapId ?? 'business';
   const mapLocations = config.locations.filter((l) => l.mapId === activeMapId);
@@ -112,8 +161,10 @@ export const CityMap: React.FC<CityMapProps> = ({
 
   const [isMoving, setIsMoving] = useState(false);
   const [openLocId, setOpenLocId] = useState<string | null>(null);
+  const [hoveredLocId, setHoveredLocId] = useState<string | null>(null);
   const [showAssetsOverview, setShowAssetsOverview] = useState(false);
   const [mapImgFailed, setMapImgFailed] = useState(false);
+  const [slideDir, setSlideDir] = useState<'from-left' | 'from-right' | ''>('');
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const dragRef = useRef<{
@@ -138,6 +189,8 @@ export const CityMap: React.FC<CityMapProps> = ({
 
   const ageInfo = getAgeAndQuarter(state.turn, state.maxTurns);
   const season = SEASON_THEMES[ageInfo.quarter] ?? SEASON_THEMES[1];
+  const rainy = isRainyQuarter(state.seed, state.turn);
+  const deliverySurge = rainy && cs.activeCareer === 'delivery';
 
   const activeTrends = state.activeTrends
     .map((at) => ({
@@ -181,7 +234,9 @@ export const CityMap: React.FC<CityMapProps> = ({
 
     setShowAssetsOverview(false);
     if (loc.mapId !== activeMapId) {
+      setSlideDir(loc.mapId === 'living' ? 'from-right' : 'from-left');
       setOpenLocId(null);
+      pixelAudio.play('move');
       onSwitchMap(loc.mapId);
       onMoveToLocation(loc.id, loc.mapId);
       setOpenLocId(loc.id);
@@ -189,26 +244,31 @@ export const CityMap: React.FC<CityMapProps> = ({
     }
 
     if (loc.id === currentLocation.id) {
+      pixelAudio.play('click');
       setOpenLocId(loc.id);
       return;
     }
 
     setOpenLocId(null);
     setIsMoving(true);
+    pixelAudio.play('move');
     onMoveToLocation(loc.id, loc.mapId);
     if (moveTimerRef.current) window.clearTimeout(moveTimerRef.current);
     moveTimerRef.current = window.setTimeout(() => {
       setIsMoving(false);
+      pixelAudio.play('click');
       setOpenLocId(loc.id);
     }, moveDurationMs + 30);
   };
 
   const handleMapArrowClick = (targetMap: MapId) => {
     if (isMoving || targetMap === activeMapId) return;
+    setSlideDir(targetMap === 'living' ? 'from-right' : 'from-left');
     setOpenLocId(null);
     setShowAssetsOverview(false);
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    pixelAudio.play('click');
     onSwitchMap(targetMap);
   };
 
@@ -267,15 +327,25 @@ export const CityMap: React.FC<CityMapProps> = ({
       <div className="phase-bar">
         <div className="phase-steps">
           <span className={`phase-pill ${phaseIndex === 1 ? 'active' : ''}`}>1.经营</span>
-          <span className={`phase-pill ${phaseIndex === 2 ? 'active' : ''}`}>2.行动 ({state.stats.energy}/{effectiveEnergyMax}AP)</span>
+          <span className={`phase-pill ${phaseIndex === 2 ? 'active' : ''}`}>
+            2.行动 ({state.stats.energy}/{effectiveEnergyMax}AP)
+          </span>
           <span className={`phase-pill ${phaseIndex === 3 ? 'active' : ''}`}>3.事件</span>
           <span className={`phase-pill ${phaseIndex === 4 ? 'active' : ''}`}>4.季结</span>
           <span className="phase-pill" style={{ borderColor: 'var(--neon-cyan)', color: 'var(--neon-cyan)' }}>
             {activeMapId === 'business' ? '🗺️ 产业区' : '🏡 生活区'}
           </span>
           <span className="phase-pill" style={{ borderColor: 'var(--border-highlight)', color: 'var(--text-secondary)' }}>
-            {season.name}
+            {rainy ? `🌧️ 雨夜 · ${season.name}` : season.name}
           </span>
+          {rainy && (
+            <span
+              className="phase-pill rain-surge-pill"
+              title="暴雨夜打车/点外卖暴增，前往生活区配送站跑单极易爆单！"
+            >
+              ⚡ 雨夜外卖爆单{deliverySurge ? '（加成中!）' : ''}
+            </span>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -324,32 +394,36 @@ export const CityMap: React.FC<CityMapProps> = ({
           <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
             {cs.activeCareer === 'cleaner'
               ? '🧹 保洁员激活中：点击闪烁垃圾堆可直接清扫捡物'
-              : '点击地图左右边缘箭头可切换「产业区 / 生活区」'}
+              : '点击地图左右路牌可切换「产业区 ⇄ 生活区」'}
           </span>
         </div>
       )}
 
       {/* 双地图可切换像素城市视口 */}
-      <div className={`city-map-frame ${season.className}`}>
-        {/* 左右地图切换箭头按钮 */}
+      <div className={`city-map-frame ${season.className} ${rainy ? 'weather-rainy' : ''}`}>
+        {/* 像素路牌样式切换按钮 */}
         {activeMapId === 'living' && (
           <button
             type="button"
-            className="map-edge-arrow left"
+            className="map-edge-arrow map-roadsign left"
             onClick={() => handleMapArrowClick('business')}
-            title="切换至产业区地图"
+            title="沿高架切换至产业区地图"
           >
-            ◀<br />产<br />业<br />区
+            <span className="roadsign-post" />
+            <span className="roadsign-dir">◀</span>
+            <span className="roadsign-text">产业区</span>
           </button>
         )}
         {activeMapId === 'business' && (
           <button
             type="button"
-            className="map-edge-arrow right"
+            className="map-edge-arrow map-roadsign right"
             onClick={() => handleMapArrowClick('living')}
-            title="切换至生活区地图"
+            title="沿天桥切换至生活区地图"
           >
-            ▶<br />生<br />活<br />区
+            <span className="roadsign-post" />
+            <span className="roadsign-dir">▶</span>
+            <span className="roadsign-text">生活区</span>
           </button>
         )}
 
@@ -362,7 +436,7 @@ export const CityMap: React.FC<CityMapProps> = ({
         >
           <div
             key={activeMapId}
-            className="city-map-canvas map-slide-in"
+            className={`city-map-canvas ${slideDir ? `map-${slideDir}` : 'map-slide-in'}`}
             style={{
               transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
             }}
@@ -381,7 +455,48 @@ export const CityMap: React.FC<CityMapProps> = ({
               </svg>
             )}
 
+            {/* 季节色调与环境动画层（路灯呼吸、霓虹闪烁、车流光点、游走路人、雨夜特效） */}
             <div className="city-season-tint" />
+
+            <div className="city-ambient-layer" aria-hidden="true">
+              {STREET_LAMPS.map((lamp) => (
+                <span
+                  key={lamp.id}
+                  className="streetlamp-halo"
+                  style={{ left: lamp.left, top: lamp.top }}
+                />
+              ))}
+
+              {NEON_SIGNS.map((sign, i) => (
+                <span
+                  key={sign.id}
+                  className={`neon-sign-blip flicker-${i % 3}`}
+                  style={{
+                    left: sign.left,
+                    top: sign.top,
+                    borderColor: sign.color,
+                    boxShadow: `0 0 10px ${sign.color}`,
+                  }}
+                />
+              ))}
+
+              {TRAFFIC_STREAKS.map((car) => (
+                <span key={car.id} className={`traffic-car ${car.cls}`} />
+              ))}
+
+              {AMBIENT_WALKERS_BY_MAP[activeMapId].map((w) => (
+                <div key={w.id} className={`ambient-walker ${w.cls}`}>
+                  <AmbientWalkerSprite color={w.color} />
+                </div>
+              ))}
+
+              {rainy && (
+                <>
+                  <div className="rain-streaks-layer" />
+                  <div className="rain-wet-shimmer" />
+                </>
+              )}
+            </div>
 
             {activeMapId === 'business' && state.stats.heat >= 40 && (
               <div className="patrol-car-track" title="风声渐紧：警车正在城区巡逻">
@@ -408,25 +523,51 @@ export const CityMap: React.FC<CityMapProps> = ({
               const trendNames = getLocationTrends(loc);
               const hasTrend = trendNames.length > 0;
               const isCurrent = loc.id === currentLocation.id;
+              const isHovered = hoveredLocId === loc.id;
               const localBusinesses = state.businesses.filter(
                 (b) => routePrimaryLocation.get(b.routeId) === loc.id,
               );
+              const localNetSum = localBusinesses.reduce((s, b) => s + b.lastQuarterNet, 0);
+              const isDeliveryRainSurge = rainy && loc.id === 'delivery_station';
               const isPoliceAlert =
                 (loc.id === 'police_station' && state.stats.heat >= 40) ||
                 (loc.id === 'dock_suburb' && state.stats.heat >= 55);
               const isDangerAlert =
                 (loc.id === 'police_station' && state.stats.heat >= 60) ||
                 policeParkedLocId === loc.id;
+              const actionBadges = getLocationActionBadges(loc, config);
 
               return (
                 <button
                   key={loc.id}
                   type="button"
-                  className={`map-hotspot ${isCurrent ? 'current' : ''} ${hasTrend ? 'trending' : ''} ${isPoliceAlert ? 'heat-warn' : ''} ${isDangerAlert ? 'heat-danger' : ''}`}
+                  className={`map-hotspot ${isCurrent ? 'current' : ''} ${hasTrend ? 'trending' : ''} ${isPoliceAlert ? 'heat-warn' : ''} ${isDangerAlert ? 'heat-danger' : ''} ${isDeliveryRainSurge ? 'rain-hot' : ''}`}
                   style={{ left: `${loc.x}%`, top: `${loc.y}%` }}
                   disabled={isMoving}
+                  onMouseEnter={() => {
+                    setHoveredLocId(loc.id);
+                    pixelAudio.play('hover');
+                  }}
+                  onMouseLeave={() => setHoveredLocId((prev) => (prev === loc.id ? null : prev))}
                   onClick={() => handleLocationClick(loc)}
                 >
+                  {hasTrend && <span className="trend-gold-ring" />}
+
+                  {isHovered && (
+                    <div className="hotspot-hover-tip">
+                      <div className="tip-title">{loc.name} · {loc.subtitle}</div>
+                      <div className="tip-badges">
+                        {actionBadges.map((b) => (
+                          <span key={b} className="tip-badge">{b}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {isDeliveryRainSurge && (
+                    <span className="hotspot-rain-badge">🌧️ 爆单!</span>
+                  )}
+
                   <div className="hotspot-header">
                     <DistrictBadgeIcon
                       type={loc.iconType}
@@ -441,20 +582,33 @@ export const CityMap: React.FC<CityMapProps> = ({
                   </div>
 
                   {localBusinesses.length > 0 && (
-                    <div className="hotspot-buildings">
-                      {localBusinesses.slice(0, 3).map((biz) => {
-                        const def = config.routes.find((r) => r.id === biz.routeId);
-                        return (
-                          <BusinessBuildingSprite
-                            key={biz.instanceId}
-                            tier={def?.tier ?? 1}
-                            level={biz.level}
-                            branches={biz.branches}
-                            category={biz.category}
-                            name={biz.name}
-                          />
-                        );
-                      })}
+                    <div className="hotspot-biz-wrap">
+                      <div className="hotspot-buildings">
+                        {localBusinesses.slice(0, 3).map((biz) => {
+                          const def = config.routes.find((r) => r.id === biz.routeId);
+                          return (
+                            <div key={biz.instanceId} className="hotspot-biz-item">
+                              <BusinessBuildingSprite
+                                tier={def?.tier ?? 1}
+                                level={biz.level}
+                                branches={biz.branches}
+                                category={biz.category}
+                                name={biz.name}
+                              />
+                              <span className="biz-star-badge">
+                                {'★'.repeat(Math.min(3, biz.level))}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <span
+                        className={`biz-profit-chip ${localNetSum >= 0 ? 'pos' : 'neg'}`}
+                        title="本地产业上季累计净收益"
+                      >
+                        {localNetSum >= 0 ? '+' : ''}
+                        {formatMoney(localNetSum)}
+                      </span>
                     </div>
                   )}
 
@@ -480,7 +634,7 @@ export const CityMap: React.FC<CityMapProps> = ({
               );
             })}
 
-            {/* 主角像素小人 */}
+            {/* 主角像素小人（随资产阶段换装 + 双帧行走动画） */}
             <div
               className="map-hero-anchor"
               style={{
@@ -489,7 +643,11 @@ export const CityMap: React.FC<CityMapProps> = ({
                 transitionDuration: `${moveDurationMs}ms`,
               }}
             >
-              <ProtagonistSprite originId={state.originId} isMoving={isMoving} />
+              <ProtagonistSprite
+                originId={state.originId}
+                isMoving={isMoving}
+                wealthTier={wealthStage.tier}
+              />
             </div>
           </div>
         </div>
@@ -527,7 +685,7 @@ export const CityMap: React.FC<CityMapProps> = ({
         )}
 
         {showAssetsOverview && (
-          <div className="location-drawer" style={{ maxHeight: '70%' }}>
+          <div className="location-drawer" style={{ maxHeight: '72%' }}>
             <div className="location-drawer-header">
               <strong>🏢 名下产业总览 ({state.businesses.length})</strong>
               <button className="pixel-btn" onClick={() => setShowAssetsOverview(false)}>
@@ -579,7 +737,7 @@ export const CityMap: React.FC<CityMapProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span>
             位置：<strong style={{ color: 'var(--neon-cyan)' }}>{activeMapId === 'business' ? '产业区' : '生活区'} · {currentLocation.name}</strong>
-            {isMoving ? '（移动中...）' : ''}
+            {isMoving ? '（小跑赶路中...）' : ` · 着装：${wealthStage.outfitLabel}`}
           </span>
           <button
             className="pixel-btn"

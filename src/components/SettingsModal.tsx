@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { pixelAudio } from '../engine/audio';
 import {
   GAME_VERSION,
   type AnimationSpeed,
@@ -24,19 +25,62 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [confirmClear, setConfirmClear] = useState(false);
 
   const setSpeed = (animationSpeed: AnimationSpeed) => {
+    pixelAudio.play('click');
     onUpdateSettings({ ...settings, animationSpeed });
   };
 
   const setDifficulty = (difficulty: DifficultyLevel) => {
+    pixelAudio.play('click');
     onUpdateSettings({ ...settings, difficulty });
   };
 
   return (
     <div className="modal-backdrop">
-      <div className="modal-box" style={{ maxWidth: 540 }}>
+      <div className="modal-box" style={{ maxWidth: 560 }}>
         <div className="panel-heading">
-          <span>⚙ 游戏设置</span>
+          <span>⚙ 系统设置 · 视效与音效</span>
           <span className="tag">{GAME_VERSION}</span>
+        </div>
+
+        <div className="pixel-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ fontWeight: 700, color: 'var(--neon-cyan)' }}>音频合成器（WebAudio 像素音）</div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <div>
+              <div style={{ fontSize: 12 }}>像素交互音效</div>
+              <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                按钮点击、金币到账、事件弹出、升级与警报声
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`pixel-btn ${settings.sfxEnabled ? 'primary' : ''}`}
+              onClick={() => {
+                const next = !settings.sfxEnabled;
+                onUpdateSettings({ ...settings, sfxEnabled: next });
+                if (next) pixelAudio.play('coin');
+              }}
+            >
+              {settings.sfxEnabled ? '🔊 已开启' : '🔇 已关闭'}
+            </button>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <div>
+              <div style={{ fontSize: 12 }}>都市夜晚环境音</div>
+              <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                低音量合成雨夜/远方车流霓虹底噪（随雨天自动变化）
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`pixel-btn ${settings.ambientEnabled ? 'primary' : ''}`}
+              onClick={() => {
+                pixelAudio.play('click');
+                onUpdateSettings({ ...settings, ambientEnabled: !settings.ambientEnabled });
+              }}
+            >
+              {settings.ambientEnabled ? '🌧️ 已开启' : '🔇 已关闭'}
+            </button>
+          </div>
         </div>
 
         <div className="pixel-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -71,9 +115,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <button
             type="button"
             className={`pixel-btn ${settings.autoAdvanceMode ? 'auto' : ''}`}
-            onClick={() =>
-              onUpdateSettings({ ...settings, autoAdvanceMode: !settings.autoAdvanceMode })
-            }
+            onClick={() => {
+              pixelAudio.play('click');
+              onUpdateSettings({ ...settings, autoAdvanceMode: !settings.autoAdvanceMode });
+            }}
           >
             {settings.autoAdvanceMode ? '已开启 ✓' : '已关闭'}
           </button>
@@ -105,7 +150,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div>
             <div style={{ fontWeight: 700, color: 'var(--neon-red)' }}>清除本地存档</div>
             <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-              将永久删除浏览器 localStorage 中的自动档与手动档
+              将永久删除本地保存的自动档与手动档
             </div>
           </div>
           {!confirmClear ? (
@@ -123,6 +168,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="button"
                 className="pixel-btn danger"
                 onClick={() => {
+                  pixelAudio.play('alert');
                   onClearSaves();
                   setConfirmClear(false);
                 }}
@@ -142,7 +188,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>版本号：{GAME_VERSION}</span>
-          <button type="button" className="pixel-btn primary" onClick={onClose}>
+          <button
+            type="button"
+            className="pixel-btn primary"
+            onClick={() => {
+              pixelAudio.play('click');
+              onClose();
+            }}
+          >
             保存并返回
           </button>
         </div>

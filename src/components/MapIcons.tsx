@@ -4,8 +4,9 @@ import type { LocationIconType, RouteCategory } from '../types/game';
 export const ProtagonistSprite: React.FC<{
   originId: string;
   isMoving: boolean;
-}> = ({ originId, isMoving }) => {
-  const jacketColor =
+  wealthTier?: 0 | 1 | 2 | 3;
+}> = ({ originId, isMoving, wealthTier = 0 }) => {
+  const originAccent =
     originId === 'rich_second_gen'
       ? '#ff3e8a'
       : originId === 'small_town_grind'
@@ -16,29 +17,112 @@ export const ProtagonistSprite: React.FC<{
             ? '#fb923c'
             : '#2ae8dc';
 
+  // Dress stage: 0 = 摆摊围裙, 1 = 休闲装, 2 = 商务西装, 3 = 大佬风衣
+  const coatColor =
+    wealthTier === 3
+      ? '#111827'
+      : wealthTier === 2
+        ? '#1e293b'
+        : wealthTier === 1
+          ? originAccent
+          : '#334155';
+  const trimColor =
+    wealthTier === 3 ? '#fbbf24' : wealthTier === 2 ? '#ef4444' : originAccent;
+
   return (
-    <div className={`map-hero-sprite ${isMoving ? 'walking' : ''}`} title="主角当前位置">
-      <svg viewBox="0 0 24 28" width="32" height="36" shapeRendering="crispEdges">
-        <ellipse cx="12" cy="25" rx="7" ry="2" fill="rgba(0,0,0,0.65)" />
-        {/* hair */}
-        <rect x="7" y="2" width="10" height="4" fill="#151822" />
-        {/* face */}
-        <rect x="8" y="6" width="8" height="6" fill="#e5b893" />
-        <rect x="9" y="8" width="2" height="2" fill="#111520" />
-        <rect x="13" y="8" width="2" height="2" fill="#111520" />
-        {/* jacket */}
-        <rect x="6" y="12" width="12" height="8" fill={jacketColor} />
-        <rect x="9" y="12" width="6" height="8" fill="#1e2538" />
-        {/* legs */}
-        <rect x="7" y="20" width="4" height="5" fill="#1b2234" />
-        <rect x="13" y="20" width="4" height="5" fill="#1b2234" />
-        {/* neon outline highlight */}
-        <rect x="6" y="12" width="1" height="8" fill="#ffffff" opacity="0.4" />
+    <div
+      className={`map-hero-sprite ${isMoving ? 'walking dashing' : ''} tier-${wealthTier}`}
+      title="主角当前位置"
+    >
+      {isMoving && (
+        <div className="hero-dust-trail">
+          <span className="dust-dot d1" />
+          <span className="dust-dot d2" />
+        </div>
+      )}
+      <svg viewBox="0 0 26 30" width="36" height="42" shapeRendering="crispEdges">
+        {/* Ground shadow */}
+        <ellipse cx="13" cy="27" rx="8" ry="2" fill="rgba(0,0,0,0.72)" />
+        {/* Big Boss golden aura rim for tier 3 */}
+        {wealthTier === 3 && (
+          <rect x="4" y="1" width="18" height="25" fill="none" stroke="#fbbf24" strokeWidth="0.6" opacity="0.45" />
+        )}
+        {/* Cap for stall tier 0 */}
+        {wealthTier === 0 && <rect x="7" y="1" width="12" height="2" fill={originAccent} />}
+        {/* Hair */}
+        <rect x="8" y="3" width="10" height="4" fill="#151822" />
+        {/* Face */}
+        <rect x="9" y="7" width="8" height="6" fill="#e5b893" />
+        <rect x="10" y="9" width="2" height="2" fill="#111520" />
+        <rect x="14" y="9" width="2" height="2" fill="#111520" />
+
+        {/* Torso / Coat by wealth tier */}
+        <rect x="7" y="13" width="12" height="8" fill={coatColor} />
+        {wealthTier === 0 && (
+          <>
+            {/* Stall apron */}
+            <rect x="9" y="14" width="8" height="8" fill="#fef08a" />
+            <rect x="10" y="13" width="2" height="2" fill="#f59e0b" />
+            <rect x="14" y="13" width="2" height="2" fill="#f59e0b" />
+          </>
+        )}
+        {wealthTier === 1 && (
+          <>
+            {/* Street casual hoodie */}
+            <rect x="10" y="13" width="6" height="8" fill="#1e2538" />
+            <rect x="7" y="13" width="1" height="8" fill="#ffffff" opacity="0.45" />
+          </>
+        )}
+        {wealthTier === 2 && (
+          <>
+            {/* Business suit & tie */}
+            <rect x="10" y="13" width="6" height="8" fill="#f1f5f9" />
+            <rect x="12" y="14" width="2" height="6" fill={trimColor} />
+          </>
+        )}
+        {wealthTier === 3 && (
+          <>
+            {/* Tycoon long trench coat & gold collar */}
+            <rect x="6" y="13" width="14" height="11" fill="#0f172a" />
+            <rect x="11" y="13" width="4" height="8" fill="#7f1d1d" />
+            <rect x="12" y="14" width="2" height="6" fill="#fbbf24" />
+            <rect x="6" y="13" width="1" height="11" fill="#fbbf24" opacity="0.65" />
+          </>
+        )}
+
+        {/* Animated Frame A legs/arms */}
+        <g className="hero-frame-a">
+          <rect x="5" y="14" width="2" height="5" fill={coatColor} />
+          <rect x="19" y="14" width="2" height="5" fill={coatColor} />
+          <rect x="8" y="21" width="4" height="5" fill="#1b2234" />
+          <rect x="14" y="21" width="4" height="5" fill="#1b2234" />
+        </g>
+
+        {/* Animated Frame B walking stride */}
+        <g className="hero-frame-b">
+          <rect x="5" y="13" width="2" height="5" fill={coatColor} />
+          <rect x="19" y="15" width="2" height="5" fill={coatColor} />
+          <rect x="7" y="21" width="4" height="5" fill="#1b2234" />
+          <rect x="15" y="20" width="4" height="5" fill="#0f172a" />
+        </g>
       </svg>
-      <span className="hero-pin-label">我</span>
+      <span className="hero-pin-label">
+        {wealthTier === 3 ? '👑 大佬' : wealthTier === 2 ? '💼 老板' : '我'}
+      </span>
     </div>
   );
 };
+
+export const AmbientWalkerSprite: React.FC<{ color: string }> = ({ color }) => (
+  <svg viewBox="0 0 12 16" width="14" height="18" shapeRendering="crispEdges">
+    <ellipse cx="6" cy="14" rx="4" ry="1.2" fill="rgba(0,0,0,0.65)" />
+    <rect x="4" y="2" width="4" height="3" fill="#111827" />
+    <rect x="4" y="5" width="4" height="3" fill="#e5b893" />
+    <rect x="3" y="8" width="6" height="4" fill={color} />
+    <rect x="3" y="12" width="2" height="2" fill="#1e293b" />
+    <rect x="7" y="12" width="2" height="2" fill="#1e293b" />
+  </svg>
+);
 
 export const BusinessBuildingSprite: React.FC<{
   tier: 1 | 2 | 3;
@@ -47,15 +131,15 @@ export const BusinessBuildingSprite: React.FC<{
   category: RouteCategory;
   name: string;
 }> = ({ tier, level, branches, category, name }) => {
-  const effectiveTier = tier === 3 || level >= 3 || branches >= 4 ? 3 : tier === 2 || branches >= 2 ? 2 : 1;
+  const effectiveTier =
+    tier === 3 || level >= 3 || branches >= 4 ? 3 : tier === 2 || branches >= 2 ? 2 : 1;
   const accent =
     category === 'legal' ? '#4ade80' : category === 'gray' ? '#ffb703' : '#ff3e8a';
 
   if (effectiveTier === 1) {
-    // 小推车 / 摊位
     return (
       <svg viewBox="0 0 20 20" width="20" height="20" shapeRendering="crispEdges">
-        <title>{`${name}（基础摊点）`}</title>
+        <title>{`${name}（基础摊点 Lv.${level}）`}</title>
         <rect x="2" y="3" width="16" height="4" fill={accent} />
         <rect x="3" y="7" width="14" height="6" fill="#283552" />
         <rect x="4" y="8" width="5" height="3" fill="#fef08a" />
@@ -66,10 +150,9 @@ export const BusinessBuildingSprite: React.FC<{
   }
 
   if (effectiveTier === 2) {
-    // 霓虹店面
     return (
       <svg viewBox="0 0 24 24" width="24" height="24" shapeRendering="crispEdges">
-        <title>{`${name}（霓虹门店）`}</title>
+        <title>{`${name}（霓虹门店 Lv.${level}）`}</title>
         <rect x="3" y="4" width="18" height="16" fill="#1e293b" />
         <rect x="2" y="6" width="20" height="3" fill={accent} />
         <rect x="5" y="11" width="5" height="5" fill="#38bdf8" />
@@ -79,10 +162,9 @@ export const BusinessBuildingSprite: React.FC<{
     );
   }
 
-  // 霓虹大楼
   return (
     <svg viewBox="0 0 26 28" width="26" height="28" shapeRendering="crispEdges">
-      <title>{`${name}（旗舰大楼）`}</title>
+      <title>{`${name}（旗舰大楼 Lv.${level}）`}</title>
       <rect x="5" y="2" width="16" height="24" fill="#172036" />
       <rect x="7" y="0" width="12" height="2" fill={accent} />
       <rect x="4" y="5" width="18" height="2" fill={accent} />
@@ -97,7 +179,7 @@ export const BusinessBuildingSprite: React.FC<{
 
 export const PoliceCarSprite: React.FC<{ alertLabel?: string }> = ({ alertLabel }) => (
   <div className="police-cruiser-icon" title={alertLabel ?? '警方巡逻中'}>
-    <svg viewBox="0 0 24 16" width="24" height="16" shapeRendering="crispEdges">
+    <svg viewBox="0 0 24 16" width="26" height="18" shapeRendering="crispEdges">
       <rect x="3" y="5" width="18" height="7" fill="#e2e8f0" />
       <rect x="6" y="2" width="12" height="4" fill="#1e293b" />
       <rect x="9" y="0" width="3" height="2" fill="#ff3b3b" className="siren-red" />

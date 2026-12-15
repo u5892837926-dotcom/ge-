@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CareerId, GameConfigBundle, GameState, MapId, SkillKey } from './types/game';
+import { pixelAudio } from './engine/audio';
 import { loadGameConfig, validateConfigIntegrity } from './engine/dataLoader';
 import {
   advanceToEventPhase,
@@ -63,6 +64,12 @@ import {
   type SaveSlot,
   type SaveSlotMeta,
 } from './engine/storage';
+import {
+  evaluateUnlockedMilestones,
+  isRainyQuarter,
+  isRareOrChainEvent,
+  type MilestoneDef,
+} from './engine/visualMeta';
 import { TitleScreen } from './components/TitleScreen';
 import { SettingsModal } from './components/SettingsModal';
 import { NewGameWizard } from './components/NewGameWizard';
@@ -72,8 +79,17 @@ import { RightEventPanel } from './components/RightEventPanel';
 import { InventoryModal } from './components/InventoryModal';
 import { SaveSlotsModal } from './components/SaveSlotsModal';
 import { EndingScreen } from './components/EndingScreen';
+import { SettlementOverlay } from './components/SettlementOverlay';
+import { ProtagonistSprite } from './components/MapIcons';
 
 type ScreenView = 'title' | 'character_create' | 'playing';
+
+const LOADING_TIPS = [
+  '💡 暴雨夜外卖单价激增，切去「生活区」配送站跑单更容易爆单！',
+  '💡 精神压力进入焦虑区（45+）会让收益打折，记得逛公园或去医院做心理疏导。',
+  '💡 灰产、黑产虽来钱快，但记得洗白转正与准备保护伞，别等专案组上门才慌。',
+  '💡 点击左侧「🎒 背包 (B)」可随时打开随身手机查看风口与银行理财。',
+];
 
 export function App() {
   const [config, setConfig] = useState<GameConfigBundle | null>(null);
@@ -93,6 +109,14 @@ export function App() {
   });
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [trophyToast, setTrophyToast] = useState<MilestoneDef | null>(null);
+  const [dismissedSettlementTurn, setDismissedSettlementTurn] = useState<number | null>(null);
+  const [tipIndex, setTipIndex] = useState(0);
+
+  const seenMilestonesRef = useRef<{ seed: number; ids: Set<string> }>({
+    seed: -1,
+    ids: new Set(),
+  });
 
   const refreshSaveMetas = useCallback(async () => {
     const metas = await listAllSaveMetas();
@@ -116,12 +140,44 @@ export function App() {
     }
   }, [refreshSaveMetas]);
 
+  useEffect(() => {
+    if (config) return;
+    const t = window.setInterval(() => {
+      setTipIndex((i) => (i + 1) % LOADING_TIPS.length);
+    }, 2200);
+    return () => window.clearInterval(t);
+  }, [config]);
+
+  useEffect(() => {
+    const rainy = gameState ? isRainyQuarter(gameState.seed, gameState.turn) : false;
+    pixelAudio.setConfig({
+      sfxEnabled: settings.sfxEnabled,
+      ambientEnabled: settings.ambientEnabled,
+      isRainy: rainy,
+    });
+  }, [settings.sfxEnabled, settings.ambientEnabled, gameState]);
+
+  // Global tactile click sound for pixel buttons & interactive cards
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      pixelAudio.unlock();
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest('button:not(:disabled), .choice-card')) {
+        pixelAudio.play('click');
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => window.removeEventListener('pointerdown', onPointerDown, true);
+  }, []);
+
   // 快捷键 B / I 打开随身背包
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (screen !== 'playing' || !gameState) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       if (e.key === 'b' || e.key === 'B' || e.key === 'i' || e.key === 'I') {
+        pixelAudio.play('click');
         setShowInventory((v) => !v);
       }
     };
@@ -136,7 +192,52 @@ export function App() {
     }, 3200);
   };
 
+  const syncMilestonesAndAudio = (prev: GameState | null, next: GameState) => {
+    // Seed reset on new/loaded game
+    if (seenMilestonesRef.current.seed !== next.seed) {
+      seenMilestonesRef.current = {
+        seed: next.seed,
+        ids: new Set(evaluateUnlockedMilestones(next).map((m) => m.id)),
+      };
+    } else {
+      const nowUnlocked = evaluateUnlockedMilestones(next);
+      for (const m of nowUnlocked) {
+        if (!seenMilestonesRef.current.ids.has(m.id)) {
+          seenMilestonesRef.current.ids.add(m.id);
+          setTrophyToast(m);
+          pixelAudio.play('trophy');
+          window.setTimeout(() => {
+            setTrophyToast((cur) => (cur?.id === m.id ? null : cur));
+          }, 4200);
+          break;
+        }
+      }
+    }
+
+    if (!prev || prev.seed !== next.seed) return;
+
+    if (next.phase === 'event' && next.currentEventId && next.currentEventId !== prev.currentEventId) {
+      const evt = config?.events.find((e) => e.id === next.currentEventId);
+      pixelAudio.play(evt && isRareOrChainEvent(evt) ? 'rare_event' : 'event');
+    } else if (next.hospitalizedThisTurn || (next.stats.stress >= 96 && prev.stats.stress < 96) || (next.stats.heat >= 85 && prev.stats.heat < 85)) {
+      pixelAudio.play('alert');
+    } else if (
+      next.businesses.length > prev.businesses.length ||
+      next.businesses.some((b, i) => prev.businesses[i] && (b.level > prev.businesses[i].level || b.branches > prev.businesses[i].branches))
+    ) {
+      pixelAudio.play('upgrade');
+    } else if (next.cash > prev.cash) {
+      pixelAudio.play('coin');
+    } else if (next.cash < prev.cash) {
+      pixelAudio.play('spend');
+    }
+  };
+
   const updateState = (next: GameState, toastMsg?: string) => {
+    syncMilestonesAndAudio(gameState, next);
+    if (next.phase !== 'summary') {
+      setDismissedSettlementTurn(null);
+    }
     setGameState(next);
     const { label } = getAgeAndQuarter(next.turn, next.maxTurns);
     void saveGameAsync(next, 'auto', label).then(() => refreshSaveMetas());
@@ -146,6 +247,16 @@ export function App() {
   const handleUpdateSettings = (next: GameSettings) => {
     setSettings(next);
     saveSettings(next);
+  };
+
+  const toggleAudioQuick = () => {
+    const anyOn = settings.sfxEnabled || settings.ambientEnabled;
+    const nextVal = !anyOn;
+    handleUpdateSettings({
+      ...settings,
+      sfxEnabled: nextVal,
+      ambientEnabled: nextVal,
+    });
   };
 
   if (loadError) {
@@ -161,8 +272,24 @@ export function App() {
 
   if (!config) {
     return (
-      <div className="app-shell" style={{ padding: 32 }}>
-        <div className="pixel-panel">正在读取 JSON 配置与双区城市地图...</div>
+      <div className="app-shell loading-shell">
+        <div className="pixel-panel loading-card">
+          <div className="panel-heading">
+            <span>《搞钱人生》 · 城市载入中</span>
+            <span className="tag legal">LOADING</span>
+          </div>
+          <div className="loading-runner-stage">
+            <div className="loading-runner-track">
+              <div className="loading-runner-actor">
+                <ProtagonistSprite originId="urban_village_youth" isMoving wealthTier={0} />
+              </div>
+            </div>
+            <div className="loading-bar-track">
+              <div className="loading-bar-fill" />
+            </div>
+          </div>
+          <div className="loading-tip-box">{LOADING_TIPS[tipIndex]}</div>
+        </div>
       </div>
     );
   }
@@ -178,13 +305,20 @@ export function App() {
       handleUpdateSettings({ ...settings, difficulty: chosenDifficulty });
     }
     const fresh = createNewGame(config, originId, talentIds, chosenDifficulty);
+    setDismissedSettlementTurn(null);
     updateState(fresh, '新人生已开启，已自动存档');
+    pixelAudio.play('upgrade');
     setScreen('playing');
   };
 
   const handleContinueSlot = async (slot: SaveSlot) => {
     const loaded = await loadGameAsync(slot, config);
     if (loaded) {
+      seenMilestonesRef.current = {
+        seed: loaded.seed,
+        ids: new Set(evaluateUnlockedMilestones(loaded).map((m) => m.id)),
+      };
+      setDismissedSettlementTurn(loaded.phase === 'summary' ? loaded.turn : null);
       setGameState(loaded);
       setSaveModalMode(null);
       setScreen('playing');
@@ -198,6 +332,7 @@ export function App() {
     const ok = await saveGameAsync(gameState, slot, label);
     await refreshSaveMetas();
     setSaveModalMode(null);
+    if (ok) pixelAudio.play('coin');
     showToast(ok ? `已保存至 ${slot}（${label}）` : '存档写入失败');
   };
 
@@ -210,6 +345,14 @@ export function App() {
     setShowInventory(false);
     setScreen('title');
   };
+
+  const audioOn = settings.sfxEnabled || settings.ambientEnabled;
+  const showSettlementModal =
+    screen === 'playing' &&
+    Boolean(gameState) &&
+    gameState!.phase === 'summary' &&
+    Boolean(gameState!.lastResolvedEvent) &&
+    dismissedSettlementTurn !== gameState!.turn;
 
   return (
     <div className="app-shell">
@@ -230,10 +373,17 @@ export function App() {
 
           <div className="topbar-actions">
             {toast && (
-              <span style={{ color: 'var(--neon-cyan)', fontSize: 12, marginRight: 8 }}>
+              <span className="topbar-toast">
                 ▶ {toast}
               </span>
             )}
+            <button
+              className={`pixel-btn ${audioOn ? 'primary' : ''}`}
+              onClick={toggleAudioQuick}
+              title="一键开关音效与都市环境音"
+            >
+              {audioOn ? '🔊' : '🔇'}
+            </button>
             <button className="pixel-btn primary" onClick={() => setShowInventory(true)}>
               🎒 背包 (B)
             </button>
@@ -253,6 +403,17 @@ export function App() {
         </header>
       )}
 
+      {trophyToast && (
+        <div className="milestone-trophy-toast" role="status">
+          <div className="trophy-icon-box">{trophyToast.icon}</div>
+          <div>
+            <div className="trophy-kicker">★ 解锁都市成就</div>
+            <div className="trophy-title">{trophyToast.title}</div>
+            <div className="trophy-sub">{trophyToast.subtitle}</div>
+          </div>
+        </div>
+      )}
+
       {screen === 'title' && (
         <TitleScreen
           settings={settings}
@@ -261,6 +422,7 @@ export function App() {
           onContinueGame={(slot) => void handleContinueSlot(slot)}
           onOpenLoadModal={() => setSaveModalMode('load')}
           onOpenSettings={() => setShowSettings(true)}
+          onToggleAudioQuick={toggleAudioQuick}
         />
       )}
 
@@ -484,8 +646,26 @@ export function App() {
                 );
                 updateState(next);
               }}
+              onReopenSettlement={() => setDismissedSettlementTurn(null)}
             />
           </div>
+
+          {showSettlementModal && gameState && (
+            <SettlementOverlay
+              state={gameState}
+              defaultAutoAdvance={settings.autoAdvanceMode}
+              onNextQuarter={(autoAdvanceNext) => {
+                const next = startNextQuarter(
+                  gameState,
+                  config,
+                  getRngFromState(gameState),
+                  autoAdvanceNext,
+                );
+                updateState(next);
+              }}
+              onDismiss={() => setDismissedSettlementTurn(gameState.turn)}
+            />
+          )}
 
           {showInventory && (
             <InventoryModal

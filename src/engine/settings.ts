@@ -5,9 +5,11 @@ export interface GameSettings {
   animationSpeed: AnimationSpeed;
   autoAdvanceMode: boolean;
   difficulty: DifficultyLevel;
+  sfxEnabled: boolean;
+  ambientEnabled: boolean;
 }
 
-export const GAME_VERSION = 'v0.4.0-desktop';
+export const GAME_VERSION = 'v0.5.0-desktop';
 
 const SETTINGS_STORAGE_KEY = 'gaoqiang_life_settings_v1';
 
@@ -15,6 +17,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   animationSpeed: 'normal',
   autoAdvanceMode: false,
   difficulty: 'normal',
+  sfxEnabled: true,
+  ambientEnabled: true,
 };
 
 export function loadSettings(): GameSettings {
@@ -36,6 +40,8 @@ export function loadSettings(): GameSettings {
         parsed.difficulty === 'hard'
           ? parsed.difficulty
           : 'normal',
+      sfxEnabled: parsed.sfxEnabled ?? true,
+      ambientEnabled: parsed.ambientEnabled ?? true,
     };
   } catch {
     return DEFAULT_SETTINGS;

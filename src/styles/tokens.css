@@ -19,7 +19,12 @@
   --text-secondary: #9fb0d1;
   --text-muted: #667596;
 
-  --font-pixel: 'Zpix', 'Fusion Pixel 12px Proportional zh_hans', 'Consolas', 'Microsoft YaHei', monospace;
+  --px-outline: #05070e;
+  --px-highlight: rgba(148, 192, 255, 0.22);
+  --px-shade: rgba(0, 0, 0, 0.45);
+  --px-panel-shadow: 5px 5px 0 #04060c;
+
+  --font-pixel: 'Fusion Pixel 12px Proportional zh_hans', 'Zpix', 'Consolas', 'Microsoft YaHei', monospace;
 }
 
 * {
