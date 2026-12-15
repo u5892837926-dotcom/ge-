@@ -34,8 +34,8 @@ export const MinimapClockWidget: React.FC<MinimapClockWidgetProps> = ({
 
   const minimapImg =
     activeMapId === 'living'
-      ? './assets/map/living_map.png'
-      : './assets/map/city_map.png';
+      ? './assets/map/minimap_living.png'
+      : './assets/map/minimap_business.png';
 
   const handleMinimapClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();

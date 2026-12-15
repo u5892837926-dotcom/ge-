@@ -46,7 +46,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     >
       <div
         className="title-bg-layer title-ken-burns"
-        style={{ backgroundImage: 'url("./assets/map/city_map.png")' }}
+        style={{ backgroundImage: 'url("./assets/map/diorama_business.png")' }}
       />
       <div className="title-neon-orbs" />
       <div className="title-scanlines" />

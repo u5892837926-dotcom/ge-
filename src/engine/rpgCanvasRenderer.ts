@@ -44,6 +44,7 @@ export interface RpgRenderFrameInput {
     sprinting: boolean;
     wealthTier: 0 | 1 | 2 | 3;
     accentColor: string;
+    originId?: string;
   };
   walkPathPoints: Point2D[];
   walkDestPoint: Point2D | null;
@@ -64,6 +65,37 @@ let blurBufferA: HTMLCanvasElement | null = null;
 let blurBufferB: HTMLCanvasElement | null = null;
 
 const standeeCache = new Map<string, HTMLCanvasElement>();
+
+const rasterImageCache = new Map<string, { img: HTMLImageElement; failed: boolean }>();
+
+const WALKER_SPRITE_VARIANTS = [
+  'commuter',
+  'student',
+  'auntie',
+  'elder',
+  'office_lady',
+  'student_amber',
+  'commuter_teal',
+  'auntie_navy',
+];
+
+function getRasterImage(src: string): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  let entry = rasterImageCache.get(src);
+  if (!entry) {
+    const img = new Image();
+    entry = { img, failed: false };
+    img.onerror = () => {
+      if (entry) entry.failed = true;
+    };
+    img.src = src;
+    rasterImageCache.set(src, entry);
+  }
+  if (entry.failed || !entry.img.complete || entry.img.naturalWidth <= 0) {
+    return null;
+  }
+  return entry.img;
+}
 
 function getStandeeSprite(opts: {
   shirt: string;
@@ -195,12 +227,11 @@ function drawPaperStandeePerson(
     isNpc?: boolean;
     hatKind?: 'none' | 'cap' | 'helmet' | 'hood';
     highlightColor?: string;
+    spritePath?: string;
   },
 ) {
   const u = opts.scalePx;
-  // Exact 12.6 * u height target (~31px hero at 1440px with 0.62 factor)
   const targetH = 12.6 * u;
-  const targetW = targetH * (18 / 24);
 
   // Soft diorama drop shadow under feet anchor
   ctx.fillStyle = 'rgba(4, 6, 12, 0.72)';
@@ -216,6 +247,27 @@ function drawPaperStandeePerson(
     ctx.stroke();
   }
 
+  const hop = opts.isMoving ? Math.abs(Math.sin(opts.walkPhase)) * -1.45 * u : 0;
+  const tilt = opts.isMoving
+    ? Math.sin(opts.walkPhase) * 0.06
+    : Math.sin(opts.walkPhase * 0.35) * 0.014;
+  const flipX = opts.facing === 'left' ? -1 : 1;
+
+  const rasterSprite = opts.spritePath ? getRasterImage(opts.spritePath) : null;
+  if (rasterSprite) {
+    const targetW = targetH * (rasterSprite.naturalWidth / Math.max(1, rasterSprite.naturalHeight));
+    ctx.save();
+    ctx.translate(px, py + hop);
+    ctx.rotate(tilt);
+    ctx.scale(flipX, 1);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(rasterSprite, -targetW * 0.5, -targetH, targetW, targetH);
+    ctx.restore();
+    return;
+  }
+
+  const targetW = targetH * (18 / 24);
   const sprite = getStandeeSprite({
     shirt: opts.shirt,
     coat: opts.coat,
@@ -224,12 +276,6 @@ function drawPaperStandeePerson(
     isNpc: Boolean(opts.isNpc),
     hatKind: opts.hatKind,
   });
-
-  const hop = opts.isMoving ? Math.abs(Math.sin(opts.walkPhase)) * -1.45 * u : 0;
-  const tilt = opts.isMoving
-    ? Math.sin(opts.walkPhase) * 0.06
-    : Math.sin(opts.walkPhase * 0.35) * 0.014;
-  const flipX = opts.facing === 'left' ? -1 : 1;
 
   ctx.save();
   ctx.translate(px, py + hop);
@@ -281,6 +327,25 @@ function drawSideProfileVehicle(
     ctx.lineTo(bw * 0.42, -bh * 0.15);
     ctx.closePath();
     ctx.fill();
+  }
+
+  const spriteKey = kind === 'scooter' ? 'ebike' : kind;
+  const vehImg = getRasterImage(`./assets/sprites/vehicles/${spriteKey}.png`);
+  if (vehImg) {
+    const drawH = (kind === 'van' ? bh * 1.85 : kind === 'scooter' ? bh * 1.75 : bh * 1.55);
+    const drawW = drawH * (vehImg.naturalWidth / Math.max(1, vehImg.naturalHeight));
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(vehImg, -drawW * 0.5, -drawH, drawW, drawH);
+    if (kind === 'police') {
+      const flashRed = Math.floor(timeSec * 6) % 2 === 0;
+      ctx.fillStyle = flashRed ? 'rgba(239, 68, 68, 0.55)' : 'rgba(56, 189, 248, 0.55)';
+      ctx.beginPath();
+      ctx.arc(0, -drawH * 0.92, drawH * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
   }
 
   if (kind === 'scooter') {
@@ -370,9 +435,14 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
     locationBizStars,
   } = input;
 
-  const gKey = `${mapId}_v52_${Math.round(width)}x${Math.round(height)}`;
+  const mapBackdropSrc =
+    mapId === 'living' ? './assets/map/diorama_living.png' : './assets/map/diorama_business.png';
+  const backdropImg = getRasterImage(mapBackdropSrc);
+  const hasRasterDiorama = Boolean(backdropImg);
+
+  const gKey = `${mapId}_v6_${hasRasterDiorama ? 1 : 0}_${Math.round(width)}x${Math.round(height)}`;
   if (!groundCache.canvas || groundCache.key !== gKey) {
-    groundCache.canvas = bakeDioramaGround(mapId, width, height, roadNet);
+    groundCache.canvas = bakeDioramaGround(mapId, width, height, roadNet, backdropImg);
     groundCache.key = gKey;
   }
 
@@ -491,6 +561,7 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
           bizStars: locationBizStars.get(b.locationId) ?? 0,
           hasTrend: locationTrendSet.has(b.locationId),
           timeSec,
+          hasRasterDiorama,
         });
       },
     });
@@ -507,6 +578,7 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
           dayPhase,
           heroPos: { x: hero.x, y: hero.y },
           timeSec,
+          hasRasterDiorama,
         });
       },
     });
@@ -586,10 +658,12 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
 
   // Background pedestrian paper standees (0.42 factor)
   if (roadNet) {
-    for (const w of walkers) {
+    for (let idx = 0; idx < walkers.length; idx++) {
+      const w = walkers[idx];
       const wc = getWalkerRenderCoords(w, roadNet);
       const [wx, wy] = toScr(wc.x, wc.y);
       const dScale = getPerspectiveDepthScale(wc.y);
+      const walkerVariant = WALKER_SPRITE_VARIANTS[idx % WALKER_SPRITE_VARIANTS.length];
       drawables.push({
         y: wy,
         draw: () => {
@@ -603,6 +677,7 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
             isMoving: w.pauseTimer <= 0,
             wealthTier: 1,
             isNpc: true,
+            spritePath: `./assets/sprites/walkers/${walkerVariant}.png`,
           });
         },
       });
@@ -662,6 +737,7 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
           isNpc: true,
           hatKind,
           highlightColor: isNear ? '#fbbf24' : undefined,
+          spritePath: `./assets/sprites/npcs/${wn.npc.id}.png`,
         });
         const shortName = wn.npc.name.split('（')[0];
         ctx.font = 'bold 9px "Fusion Pixel 12px", sans-serif';
@@ -715,6 +791,13 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
               ? hero.accentColor
               : '#334155';
 
+      const heroSpriteId =
+        hero.wealthTier === 3
+          ? 'tycoon'
+          : hero.wealthTier === 2
+            ? 'entrepreneur'
+            : hero.originId || 'urban_village_youth';
+
       drawPaperStandeePerson(ctx, hx, hy, {
         scalePx: heroU,
         shirt: hero.wealthTier >= 2 ? '#f8fafc' : '#1e2538',
@@ -725,6 +808,7 @@ export function renderRpgWorld(input: RpgRenderFrameInput): void {
         isMoving: hero.isMoving,
         wealthTier: hero.wealthTier,
         highlightColor: hero.sprinting ? '#fbbf24' : '#2ae8dc',
+        spritePath: `./assets/sprites/hero/${heroSpriteId}.png`,
       });
     },
   });

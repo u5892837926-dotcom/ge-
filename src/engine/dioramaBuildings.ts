@@ -564,13 +564,14 @@ function strokePerspectiveSegment(
 }
 
 /**
- * Bake the 3/4 oblique projective HD-2D street, cobblestone plaza, harbor quay seawall & sunken lanes.
+ * Bake the 3/4 oblique projective HD-2D panorama map (or procedural fallback slab) into an offscreen buffer.
  */
 export function bakeDioramaGround(
   mapId: MapId,
   width: number,
   height: number,
   roadNet?: RoadNetworkDef,
+  backdropImg?: HTMLImageElement | null,
 ): HTMLCanvasElement {
   const off = document.createElement('canvas');
   off.width = Math.max(1, Math.round(width));
@@ -609,6 +610,59 @@ export function bakeDioramaGround(
         }
       }
     }
+  }
+
+  // If the AI-painted HD-2D diorama map is loaded, project it scanline-by-scanline through exact 3/4 homography
+  if (backdropImg && backdropImg.complete && backdropImg.naturalWidth > 0) {
+    const iw = backdropImg.naturalWidth;
+    const ih = backdropImg.naturalHeight;
+    const strips = 180;
+    const toPxProj = (pt: [number, number]): [number, number] => [
+      (pt[0] / 100) * off.width,
+      (pt[1] / 100) * off.height,
+    ];
+    ctx.imageSmoothingEnabled = true;
+
+    for (let i = 0; i < strips; i++) {
+      const wy0 = (i / strips) * 100;
+      const wy1 = ((i + 1) / strips) * 100;
+      const sy0 = (wy0 / 100) * ih;
+      const sy1 = (wy1 / 100) * ih;
+      const sh = Math.max(1, sy1 - sy0);
+
+      const [lx0, dy0] = toPxProj(projectWorldPoint(0, wy0));
+      const [rx0] = toPxProj(projectWorldPoint(100, wy0));
+      const [, dy1] = toPxProj(projectWorldPoint(0, wy1));
+      const dh = Math.max(1, dy1 - dy0 + 0.9);
+      const spanW = Math.max(1, rx0 - lx0);
+
+      // Seamless outer skirt flanking edges so left/right borders never clip dark
+      if (lx0 > 0) {
+        ctx.drawImage(backdropImg, 0, sy0, iw * 0.06, sh, 0, dy0, lx0 + 1, dh);
+      }
+      if (rx0 < off.width) {
+        ctx.drawImage(backdropImg, iw * 0.94, sy0, iw * 0.06, sh, rx0 - 1, dy0, off.width - rx0 + 2, dh);
+      }
+      ctx.drawImage(backdropImg, 0, sy0, iw, sh, lx0, dy0, spanW, dh);
+    }
+
+    // Fill slender bottom margin (sy=98%..100%)
+    const [bLx, bDy] = toPxProj(projectWorldPoint(0, 100));
+    const [bRx] = toPxProj(projectWorldPoint(100, 100));
+    if (bDy < off.height) {
+      ctx.drawImage(
+        backdropImg,
+        0,
+        ih * 0.97,
+        iw,
+        ih * 0.03,
+        bLx,
+        bDy - 1,
+        Math.max(1, bRx - bLx),
+        off.height - bDy + 2,
+      );
+    }
+    return off;
   }
 
   // 2. Outer Boundless Diorama Terrain Skirt (extends past 0..100 so perspective edges fill screen)
@@ -845,9 +899,10 @@ export function drawDioramaBuilding(
     bizStars: number;
     hasTrend: boolean;
     timeSec: number;
+    hasRasterDiorama?: boolean;
   },
 ): void {
-  const { width, height, dayPhase, isOpen, heroPos, bizStars, hasTrend, timeSec } = opts;
+  const { width, height, dayPhase, isOpen, heroPos, bizStars, hasTrend, timeSec, hasRasterDiorama } = opts;
   const pBL = projectWorldPoint(b.x1, b.y2);
   const pBR = projectWorldPoint(b.x2, b.y2);
   const roofBackWorldY = Math.max(0, b.y2 - (b.y2 - b.y1) * 0.56);
@@ -877,6 +932,40 @@ export function drawDioramaBuilding(
     heroPxY >= roofBackY - 8 &&
     heroPxX >= Math.min(bx1, rBackX1) - 10 &&
     heroPxX <= Math.max(bx2, rBackX2) + 10;
+
+  // Raster HD-2D diorama mode: avoid double cartoon buildings; keep dynamic lighting, fountain spark, badges & occlusion cue
+  if (hasRasterDiorama) {
+    ctx.save();
+    if (b.style === 'plaza_fountain') {
+      const cx = (bx1 + bx2) * 0.5;
+      const cy = (by2 + rBackYGround) * 0.5;
+      const jet = 6 + Math.sin(timeSec * 6) * 2.5;
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
+      ctx.fillRect(cx - 1.5, cy - 6 - jet, 3, jet + 4);
+    }
+    if (isOccludingHero) {
+      ctx.strokeStyle = 'rgba(42, 232, 220, 0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(bx1 + 2, frontTopY + 6, w - 4, by2 - frontTopY - 8);
+    }
+    if (isOpen && b.style !== 'plaza_fountain' && b.style !== 'park_gazebo') {
+      const doorW = Math.min(w * 0.34, Math.max(16, 22 * dScale));
+      const doorX = bx1 + (w - doorW) * 0.5;
+      ctx.fillStyle = dayPhase === 'night' || dayPhase === 'dusk' ? 'rgba(253, 224, 71, 0.24)' : 'rgba(56, 189, 248, 0.14)';
+      ctx.beginPath();
+      ctx.ellipse(doorX + doorW * 0.5, by2 + 3, doorW * 0.72, 4 * dScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (bizStars > 0 || hasTrend) {
+      const badgeTxt = `${hasTrend ? '🔥' : ''}${'★'.repeat(Math.min(3, bizStars))}`;
+      ctx.font = 'bold 10px "Fusion Pixel 12px", sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillText(badgeTxt, bx2 - 4, Math.max(14, frontTopY + 10));
+    }
+    ctx.restore();
+    return;
+  }
 
   ctx.save();
   if (isOccludingHero) {
@@ -1161,8 +1250,13 @@ export function drawDioramaProp(
     dayPhase: DayPhase;
     heroPos: { x: number; y: number };
     timeSec: number;
+    hasRasterDiorama?: boolean;
   },
 ): void {
+  if (opts.hasRasterDiorama) {
+    // AI-painted HD-2D maps already contain high-detail streetlamps & sakura/pine foliage
+    return;
+  }
   const { width, height, dayPhase, heroPos, timeSec } = opts;
   const projP = projectWorldPoint(prop.x, prop.y);
   const px = (projP[0] / 100) * width;
